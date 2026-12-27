@@ -1,0 +1,3128 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OrçaPro — Geração e Gerenciamento de Orçamentos</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563EB'/%3E%3Cpath d='M9 8h10l4 4v12H9z' fill='none' stroke='%23fff' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M12 16h8M12 20h5' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: 'var(--brand-color)',
+            'brand-dark': 'var(--brand-dark)',
+            'brand-light': 'var(--brand-light)',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --brand-color: #2563EB;
+      --brand-dark: #1D4ED8;
+      --brand-light: #EFF6FF;
+    }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+
+    /* Brand helper classes */
+    .bg-brand { background-color: var(--brand-color); }
+    .bg-brand:hover { filter: brightness(0.92); }
+    .text-brand { color: var(--brand-color); }
+    .border-brand { border-color: var(--brand-color); }
+    .ring-brand:focus { --tw-ring-color: var(--brand-color); }
+    .bg-brand-soft { background-color: color-mix(in srgb, var(--brand-color) 10%, white); }
+    .text-brand-soft { color: color-mix(in srgb, var(--brand-color) 85%, black); }
+
+    /* A4 Document Preview */
+    .a4-paper {
+      width: 210mm;
+      min-height: 297mm;
+      background: white;
+      box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.15);
+      margin: 0 auto;
+      position: relative;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+    @media (max-width: 1280px) {
+      .a4-scale-wrapper {
+        transform-origin: top center;
+      }
+    }
+
+    /* Toast animation */
+    @keyframes slideInRight {
+      from { transform: translateX(100%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    .toast-enter { animation: slideInRight 0.25s ease-out forwards; }
+
+    /* Print Styles */
+    @media print {
+      body * { visibility: hidden !important; }
+      #print-area, #print-area * { visibility: visible !important; }
+      #print-area {
+        position: fixed !important;
+        left: 0 !important;
+        top: 0 !important;
+        width: 210mm !important;
+        min-height: 297mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        z-index: 99999 !important;
+        background: white !important;
+      }
+      @page {
+        size: A4 portrait;
+        margin: 0;
+      }
+    }
+
+    /* Fade transitions */
+    .fade-in { animation: fadeIn 0.2s ease-in-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="antialiased text-slate-800">
+  <!-- Fullscreen Boot / Loading Overlay -->
+  <div id="boot-loader" class="fixed inset-0 z-[120] bg-slate-50 flex flex-col items-center justify-center gap-3 p-6">
+    <div class="w-12 h-12 rounded-2xl bg-brand flex items-center justify-center text-white shadow-md">
+      <i data-lucide="file-spreadsheet" class="w-6 h-6"></i>
+    </div>
+    <div class="flex items-center gap-2 text-sm font-medium text-slate-600">
+      <span class="w-4 h-4 border-2 border-slate-300 border-t-blue-600 rounded-full animate-spin"></span>
+      <span id="boot-loader-text">Conectando ao Supabase...</span>
+    </div>
+  </div>
+
+  <!-- Supabase Setup Screen (shown only if URL/Key placeholders are not set) -->
+  <div id="setup-screen" class="fixed inset-0 z-[115] hidden items-center justify-center bg-slate-50 p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full p-6 sm:p-8 fade-in space-y-5">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-brand flex items-center justify-center text-white shrink-0">
+          <i data-lucide="database" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold text-slate-900">Conectar ao Supabase</h1>
+          <p class="text-xs text-slate-500">Informe a URL e a Anon Key pública do seu projeto</p>
+        </div>
+      </div>
+      <div class="text-xs text-slate-600 bg-blue-50 border border-blue-200 rounded-xl p-3.5 leading-relaxed">
+        No painel do Supabase, acesse <strong>Project Settings → API</strong> (ou <strong>API Keys</strong>) e copie a
+        <strong>Project URL</strong> e a chave pública <strong>anon / publishable</strong>.
+        <span class="block mt-1 text-rose-700 font-semibold">Nunca use a chave service_role no frontend.</span>
+      </div>
+      <form onsubmit="handleQuickSupabaseSetup(event)" class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">Supabase Project URL *</label>
+          <input name="url" type="url" required placeholder="https://xxxxxxxxxxxx.supabase.co"
+            class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">Supabase Anon / Publishable Key *</label>
+          <textarea name="anonKey" rows="3" required placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+            class="w-full px-3.5 py-2.5 text-xs font-mono rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand"></textarea>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-sm hover:opacity-95 transition-all">
+          Conectar e continuar
+        </button>
+      </form>
+      <p class="text-[11px] text-slate-400 text-center">
+        Dica: para fixar para todos os dispositivos, cole os mesmos valores em <code class="bg-slate-100 px-1 py-0.5 rounded">SUPABASE_CONFIG</code> no arquivo <code class="bg-slate-100 px-1 py-0.5 rounded">index.html</code>.
+      </p>
+    </div>
+  </div>
+
+  <!-- Auth Screen (Login / Cadastro) -->
+  <div id="auth-screen" class="fixed inset-0 z-[110] hidden items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50/40 to-slate-100 p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 fade-in space-y-6">
+      <div class="text-center space-y-2">
+        <div class="w-12 h-12 rounded-2xl bg-brand flex items-center justify-center text-white shadow-md mx-auto">
+          <i data-lucide="file-spreadsheet" class="w-6 h-6"></i>
+        </div>
+        <h1 class="text-2xl font-extrabold tracking-tight text-slate-900">Orça<span class="text-brand">Pro</span></h1>
+        <p class="text-sm text-slate-500">Seus orçamentos, clientes e configurações salvos na nuvem com Supabase.</p>
+      </div>
+
+      <div class="flex bg-slate-100 p-1 rounded-xl">
+        <button id="auth-tab-login" type="button" onclick="switchAuthTab('login')"
+          class="flex-1 py-2 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition-all">
+          Entrar
+        </button>
+        <button id="auth-tab-signup" type="button" onclick="switchAuthTab('signup')"
+          class="flex-1 py-2 text-xs font-semibold rounded-lg text-slate-600 transition-all">
+          Criar conta
+        </button>
+      </div>
+
+      <div id="auth-alert" class="hidden text-xs rounded-xl p-3 border leading-relaxed"></div>
+
+      <form id="auth-form" onsubmit="handleAuthSubmit(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">E-mail</label>
+          <input id="auth-email" name="email" type="email" required autocomplete="email" placeholder="voce@empresa.com.br"
+            class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-medium text-slate-700">Senha</label>
+            <button id="auth-forgot-btn" type="button" onclick="handlePasswordReset()" class="text-[11px] font-medium text-brand hover:underline">
+              Esqueci minha senha
+            </button>
+          </div>
+          <div class="relative">
+            <input id="auth-password" name="password" type="password" required minlength="6" autocomplete="current-password" placeholder="Mínimo 6 caracteres"
+              class="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+            <button type="button" onclick="togglePasswordVisibility()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+              <i id="auth-eye-icon" data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+        <button id="auth-submit-btn" type="submit"
+          class="w-full py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-sm transition-all active:scale-[0.99] flex items-center justify-center gap-2">
+          <span>Entrar</span>
+        </button>
+      </form>
+
+      <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+        <span class="inline-flex items-center gap-1"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500"></i> Protegido por RLS</span>
+        <button type="button" onclick="openSetupScreen()" class="hover:text-slate-600 underline">Alterar projeto Supabase</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div id="app" class="hidden min-h-screen w-full overflow-x-hidden">
+    <!-- Mobile Overlay -->
+    <div id="mobile-overlay" onclick="toggleSidebar(false)" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40 hidden lg:hidden"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-50 h-screen w-64 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-300 -translate-x-full lg:translate-x-0 shrink-0">
+      <div>
+        <!-- Brand Logo -->
+        <div class="h-16 px-5 flex items-center justify-between border-b border-slate-100">
+          <div class="flex items-center gap-2.5 cursor-pointer" onclick="navigate('dashboard')">
+            <div class="w-9 h-9 rounded-xl bg-brand flex items-center justify-center text-white shadow-sm">
+              <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <span class="font-bold text-lg tracking-tight text-slate-900">Orça<span class="text-brand">Pro</span></span>
+              <span class="block text-[10px] font-medium text-slate-400 -mt-1">Orçamentos SaaS</span>
+            </div>
+          </div>
+          <button onclick="toggleSidebar(false)" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <!-- Navigation -->
+        <nav class="p-3 space-y-1">
+          <button data-nav="dashboard" onclick="navigate('dashboard')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors">
+            <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+            <span>Dashboard</span>
+          </button>
+          <button data-nav="editor" onclick="startNewQuote()" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            <span>Novo orçamento</span>
+          </button>
+          <button data-nav="quotes" onclick="navigate('quotes')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors">
+            <i data-lucide="files" class="w-4 h-4"></i>
+            <span>Meus orçamentos</span>
+            <span id="sidebar-quotes-count" class="ml-auto text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">0</span>
+          </button>
+          <button data-nav="clients" onclick="navigate('clients')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors">
+            <i data-lucide="users" class="w-4 h-4"></i>
+            <span>Clientes</span>
+          </button>
+          <button data-nav="products" onclick="navigate('products')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors">
+            <i data-lucide="package" class="w-4 h-4"></i>
+            <span>Produtos e serviços</span>
+          </button>
+          <div class="my-3 border-t border-slate-100"></div>
+          <button data-nav="settings" onclick="navigate('settings')" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors">
+            <i data-lucide="settings" class="w-4 h-4"></i>
+            <span>Configurações</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Company quick info footer -->
+      <div class="p-4 border-t border-slate-100 space-y-2.5">
+        <div class="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+          <div id="sidebar-company-logo" class="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+            <i data-lucide="building-2" class="w-4 h-4 text-slate-400"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <p id="sidebar-company-name" class="text-xs font-semibold text-slate-800 truncate">Sua Empresa</p>
+            <p id="sidebar-company-doc" class="text-[11px] text-slate-500 truncate">Configure seus dados</p>
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-2 px-1">
+          <p id="sidebar-user-email" class="text-[11px] text-slate-400 truncate flex-1" title="Usuário autenticado">—</p>
+          <button onclick="handleLogout()" title="Sair da conta"
+            class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition-colors shrink-0">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Sair
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- Top Header (Mobile + Desktop Breadcrumb) -->
+      <header class="sticky top-0 z-30 h-16 bg-white/80 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <button onclick="toggleSidebar(true)" class="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <h1 id="page-title" class="text-base sm:text-lg font-bold text-slate-900">Dashboard</h1>
+        </div>
+        <div class="flex items-center gap-2 sm:gap-3">
+          <div id="sync-badge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <i data-lucide="cloud-check" class="w-3.5 h-3.5"></i>
+            <span>Sincronizado</span>
+          </div>
+          <button onclick="syncAllFromSupabase(true)" title="Recarregar dados do Supabase"
+            class="p-2 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-brand transition-colors">
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          </button>
+          <button onclick="startNewQuote()" class="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-brand text-white text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Novo orçamento</span>
+            <span class="sm:hidden">Novo</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Dynamic Content -->
+      <main id="main-content" class="flex-1 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">
+        <!-- Rendered by JS -->
+      </main>
+    </div>
+  </div>
+
+  <!-- Print Area (Hidden on screen, visible on print) -->
+  <div id="print-area" class="hidden print:block"></div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+  <!-- Generic Confirmation Modal -->
+  <div id="confirm-modal" class="fixed inset-0 z-[90] hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 fade-in">
+      <div class="w-11 h-11 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mb-4">
+        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+      </div>
+      <h3 id="confirm-title" class="text-lg font-bold text-slate-900">Confirmar exclusão</h3>
+      <p id="confirm-message" class="text-sm text-slate-500 mt-1.5">Tem certeza que deseja excluir este item? Esta ação não pode ser desfeita.</p>
+      <div class="flex items-center justify-end gap-2.5 mt-6">
+        <button onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition-colors">Cancelar</button>
+        <button id="confirm-ok-btn" class="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-colors">Sim, excluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- View Document Modal -->
+  <div id="preview-modal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-2 sm:p-6 overflow-y-auto">
+    <div class="bg-slate-100 rounded-2xl max-w-5xl w-full max-h-[95vh] flex flex-col shadow-2xl overflow-hidden fade-in">
+      <div class="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="file-text" class="w-4 h-4 text-brand"></i>
+          Visualização do Orçamento
+        </h3>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="shareModalQuoteWhatsApp()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors">
+            <i data-lucide="message-circle" class="w-3.5 h-3.5"></i> WhatsApp
+          </button>
+          <button onclick="printModalQuote()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors">
+            <i data-lucide="printer" class="w-3.5 h-3.5"></i> Imprimir
+          </button>
+          <button onclick="exportModalQuotePDF()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand text-white text-xs font-semibold transition-colors">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> EXPORTAR PDF
+          </button>
+          <button onclick="closePreviewModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+      <div class="flex-1 overflow-auto p-4 sm:p-8 flex justify-center">
+        <div id="preview-modal-content"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Client / Product Quick Modal -->
+  <div id="entity-modal" class="fixed inset-0 z-[85] hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto">
+    <div id="entity-modal-box" class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-100 fade-in my-auto">
+      <!-- Populated dynamically -->
+    </div>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * 1. CONFIGURAÇÃO DO SUPABASE, ESTADO GLOBAL E CONSTANTES
+     *************************************************************************/
+    // Cole aqui a URL e a ANON/PUBLISHABLE KEY do seu projeto Supabase
+    // (Project Settings -> API). NUNCA use a chave service_role aqui.
+    const SUPABASE_CONFIG = {
+      url: 'COLE_SUA_SUPABASE_URL_AQUI',
+      anonKey: 'COLE_SUA_SUPABASE_ANON_KEY_AQUI'
+    };
+
+    const CONN_KEY = 'orcapro_supabase_conn';
+    const LEGACY_STORAGE_KEY = 'orcapro_saas_v1';
+    const LEGACY_DRAFT_KEY = 'orcapro_draft_v1';
+    const LOGOS_BUCKET = 'logos';
+
+    const STATUS_LIST = [
+      'Rascunho',
+      'Enviado',
+      'Aguardando aprovação',
+      'Aprovado',
+      'Recusado',
+      'Expirado'
+    ];
+
+    const STATUS_STYLES = {
+      'Rascunho': 'bg-slate-100 text-slate-700 border-slate-200',
+      'Enviado': 'bg-blue-50 text-blue-700 border-blue-200',
+      'Aguardando aprovação': 'bg-amber-50 text-amber-700 border-amber-200',
+      'Aprovado': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      'Recusado': 'bg-rose-50 text-rose-700 border-rose-200',
+      'Expirado': 'bg-purple-50 text-purple-700 border-purple-200',
+    };
+
+    const UNIT_LIST = ['un', 'h', 'm²', 'kg', 'serviço', 'mês', 'diária', 'kit'];
+
+    const COLOR_PRESETS = [
+      '#2563EB', // Azul SaaS
+      '#4F46E5', // Índigo
+      '#0F172A', // Slate Dark
+      '#059669', // Esmeralda
+      '#0891B2', // Ciano
+      '#7C3AED', // Roxo
+      '#E11D48', // Rosa
+      '#D97706', // Âmbar
+    ];
+
+    const DEFAULT_COMPANY = {
+      logo: '',
+      name: '',
+      tradeName: '',
+      document: '',
+      phone: '',
+      whatsapp: '',
+      email: '',
+      address: '',
+      socials: '',
+      brandColor: '#2563EB'
+    };
+
+    function createEmptyState() {
+      return {
+        company: { ...DEFAULT_COMPANY },
+        clients: [],
+        products: [],
+        quotes: [],
+        nextQuoteNumber: 1
+      };
+    }
+
+    let sb = null;
+    let currentUser = null;
+    let loadedUserId = null;
+    let authMode = 'login'; // 'login' | 'signup'
+    let state = createEmptyState();
+    let currentRoute = 'dashboard';
+    let editorQuote = null;
+    let editorMobileTab = 'form'; // 'form' | 'preview'
+    let modalQuoteRef = null;
+    let autosaveTimer = null;
+    let brandColorTimer = null;
+
+    function isValidUUID(val) {
+      return typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+    }
+
+    function normalizeSupabaseUrl(raw) {
+      return String(raw || '')
+        .trim()
+        .replace(/\/+(rest|auth|storage)\/v1.*$/i, '')
+        .replace(/\/+$/, '');
+    }
+
+    function isValidSupabaseConfig(cfg) {
+      if (!cfg || !cfg.url || !cfg.anonKey) return false;
+      const url = normalizeSupabaseUrl(cfg.url);
+      const key = cfg.anonKey.trim();
+      return /^https?:\/\/.+/i.test(url)
+        && !url.includes('COLE_SUA_SUPABASE_URL')
+        && !url.includes('supabase.com/dashboard')
+        && key.length > 20
+        && !key.includes('COLE_SUA_SUPABASE_ANON_KEY');
+    }
+
+    function getActiveSupabaseConfig() {
+      if (isValidSupabaseConfig(SUPABASE_CONFIG)) {
+        return { url: normalizeSupabaseUrl(SUPABASE_CONFIG.url), anonKey: SUPABASE_CONFIG.anonKey.trim() };
+      }
+      try {
+        const saved = JSON.parse(localStorage.getItem(CONN_KEY) || 'null');
+        if (isValidSupabaseConfig(saved)) {
+          return { url: normalizeSupabaseUrl(saved.url), anonKey: saved.anonKey.trim() };
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function computeNextQuoteNumber() {
+      const maxNum = (state.quotes || []).reduce((max, q) => {
+        const n = parseInt(String(q.number || '').replace(/\D/g, ''), 10);
+        return !isNaN(n) && n > max ? n : max;
+      }, 0);
+      return maxNum + 1;
+    }
+
+    function setSyncBadge(mode, text) {
+      const badge = document.getElementById('sync-badge');
+      if (!badge) return;
+      const styles = {
+        synced: 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200',
+        saving: 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200',
+        error: 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200'
+      };
+      const icons = {
+        synced: 'cloud-check',
+        saving: 'loader-2',
+        error: 'cloud-off'
+      };
+      const labels = {
+        synced: text || 'Sincronizado',
+        saving: text || 'Salvando...',
+        error: text || 'Erro de sincronização'
+      };
+      badge.className = styles[mode] || styles.synced;
+      badge.innerHTML = `<i data-lucide="${icons[mode] || 'cloud-check'}" class="w-3.5 h-3.5 ${mode === 'saving' ? 'animate-spin' : ''}"></i><span>${escapeHtml(labels[mode])}</span>`;
+      lucide.createIcons();
+    }
+
+    function showScreen(screen) {
+      const boot = document.getElementById('boot-loader');
+      const setup = document.getElementById('setup-screen');
+      const auth = document.getElementById('auth-screen');
+      const app = document.getElementById('app');
+
+      boot.classList.add('hidden');
+      setup.classList.add('hidden'); setup.classList.remove('flex');
+      auth.classList.add('hidden'); auth.classList.remove('flex');
+      app.classList.add('hidden'); app.classList.remove('flex');
+
+      if (screen === 'boot') {
+        boot.classList.remove('hidden');
+      } else if (screen === 'setup') {
+        setup.classList.remove('hidden'); setup.classList.add('flex');
+      } else if (screen === 'auth') {
+        auth.classList.remove('hidden'); auth.classList.add('flex');
+      } else if (screen === 'app') {
+        app.classList.remove('hidden'); app.classList.add('flex');
+      }
+      lucide.createIcons();
+    }
+
+    function openSetupScreen() {
+      const existing = getActiveSupabaseConfig();
+      const form = document.querySelector('#setup-screen form');
+      if (form && existing) {
+        form.url.value = existing.url;
+        form.anonKey.value = existing.anonKey;
+      }
+      showScreen('setup');
+    }
+
+    function handleQuickSupabaseSetup(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const rawUrl = (fd.get('url') || '').trim();
+      if (rawUrl.includes('supabase.com/dashboard')) {
+        showToast('Essa é a URL do painel! Use a Project URL da API (https://xxxx.supabase.co).', 'error');
+        return;
+      }
+      const url = normalizeSupabaseUrl(rawUrl);
+      const anonKey = (fd.get('anonKey') || '').trim();
+      if (!isValidSupabaseConfig({ url, anonKey })) {
+        showToast('Informe uma URL válida (https://xxxx.supabase.co) e a Anon Key pública.', 'error');
+        return;
+      }
+      localStorage.setItem(CONN_KEY, JSON.stringify({ url, anonKey }));
+      showToast('Projeto Supabase configurado! Conectando...');
+      initSupabaseAndAuth();
+    }
+
+    function switchAuthTab(mode) {
+      authMode = mode;
+      const loginTab = document.getElementById('auth-tab-login');
+      const signupTab = document.getElementById('auth-tab-signup');
+      const submitBtn = document.getElementById('auth-submit-btn');
+      const forgotBtn = document.getElementById('auth-forgot-btn');
+      const pwdInput = document.getElementById('auth-password');
+
+      hideAuthAlert();
+      if (mode === 'login') {
+        loginTab.className = 'flex-1 py-2 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition-all';
+        signupTab.className = 'flex-1 py-2 text-xs font-semibold rounded-lg text-slate-600 transition-all';
+        submitBtn.innerHTML = '<span>Entrar</span>';
+        forgotBtn.classList.remove('hidden');
+        pwdInput.setAttribute('autocomplete', 'current-password');
+      } else {
+        signupTab.className = 'flex-1 py-2 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition-all';
+        loginTab.className = 'flex-1 py-2 text-xs font-semibold rounded-lg text-slate-600 transition-all';
+        submitBtn.innerHTML = '<span>Criar conta</span>';
+        forgotBtn.classList.add('hidden');
+        pwdInput.setAttribute('autocomplete', 'new-password');
+      }
+    }
+
+    function showAuthAlert(msg, type = 'error') {
+      const el = document.getElementById('auth-alert');
+      if (!el) return;
+      const cls = type === 'success'
+        ? 'text-xs rounded-xl p-3 border leading-relaxed bg-emerald-50 text-emerald-700 border-emerald-200'
+        : 'text-xs rounded-xl p-3 border leading-relaxed bg-rose-50 text-rose-700 border-rose-200';
+      el.className = cls;
+      el.textContent = msg;
+    }
+
+    function hideAuthAlert() {
+      const el = document.getElementById('auth-alert');
+      if (el) el.className = 'hidden';
+    }
+
+    function togglePasswordVisibility() {
+      const input = document.getElementById('auth-password');
+      const icon = document.getElementById('auth-eye-icon');
+      if (!input) return;
+      const isPwd = input.type === 'password';
+      input.type = isPwd ? 'text' : 'password';
+      if (icon) icon.setAttribute('data-lucide', isPwd ? 'eye-off' : 'eye');
+      lucide.createIcons();
+    }
+
+    async function handleAuthSubmit(e) {
+      e.preventDefault();
+      if (!sb) return;
+      hideAuthAlert();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-password').value;
+      const btn = document.getElementById('auth-submit-btn');
+      btn.disabled = true;
+      btn.innerHTML = `<span class="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"></span><span>${authMode === 'login' ? 'Entrando...' : 'Criando conta...'}</span>`;
+
+      try {
+        if (authMode === 'login') {
+          const { error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          showToast('Login realizado com sucesso!');
+        } else {
+          const { data, error } = await sb.auth.signUp({ email, password });
+          if (error) throw error;
+          if (!data.session) {
+            showAuthAlert('Conta criada! Verifique seu e-mail para confirmar o cadastro e depois faça login.', 'success');
+          } else {
+            showToast('Conta criada e conectada com sucesso!');
+          }
+        }
+      } catch (err) {
+        const msg = translateAuthError(err?.message || 'Erro de autenticação.');
+        showAuthAlert(msg, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<span>${authMode === 'login' ? 'Entrar' : 'Criar conta'}</span>`;
+      }
+    }
+
+    async function handlePasswordReset() {
+      if (!sb) return;
+      hideAuthAlert();
+      const email = document.getElementById('auth-email').value.trim();
+      if (!email) {
+        showAuthAlert('Digite seu e-mail acima para receber o link de redefinição de senha.', 'error');
+        return;
+      }
+      try {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.href });
+        if (error) throw error;
+        showAuthAlert('Enviamos um e-mail com instruções para redefinir sua senha.', 'success');
+      } catch (err) {
+        showAuthAlert(translateAuthError(err?.message || 'Erro ao enviar e-mail.'), 'error');
+      }
+    }
+
+    async function handleLogout() {
+      if (!sb) return;
+      try {
+        if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+        await sb.auth.signOut();
+        currentUser = null;
+        loadedUserId = null;
+        editorQuote = null;
+        state = createEmptyState();
+        applyBrandColor(DEFAULT_COMPANY.brandColor);
+        showScreen('auth');
+        showToast('Você saiu da sua conta.');
+      } catch (err) {
+        showToast('Erro ao sair: ' + (err.message || err), 'error');
+      }
+    }
+
+    function translateAuthError(msg) {
+      const m = String(msg).toLowerCase();
+      if (m.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
+      if (m.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar (verifique sua caixa de entrada).';
+      if (m.includes('user already registered')) return 'Este e-mail já está cadastrado. Tente entrar.';
+      if (m.includes('password should be at least')) return 'A senha precisa ter pelo menos 6 caracteres.';
+      if (m.includes('rate limit')) return 'Muitas tentativas seguidas. Aguarde alguns instantes.';
+      if (m.includes('failed to fetch') || m.includes('network')) return 'Falha de conexão com o Supabase. Verifique a URL e sua internet.';
+      if (m.includes('404') || m.includes('not found')) return 'Endpoint não encontrado (404). Verifique se a Project URL está no formato https://xxxx.supabase.co.';
+      return msg;
+    }
+
+    /*************************************************************************
+     * 1B. MAPEAMENTO E OPERAÇÕES SUPABASE (CRUD + STORAGE)
+     *************************************************************************/
+    function templateToApp(tpl) {
+      if (tpl === 'classico' || tpl === 'executivo') return tpl;
+      return 'moderno';
+    }
+
+    function templateToDb(tpl) {
+      if (tpl === 'classico' || tpl === 'executivo') return tpl;
+      return 'modern';
+    }
+
+    function mapCompanyFromDb(row) {
+      if (!row) return { ...DEFAULT_COMPANY };
+      return {
+        logo: row.logo_url || '',
+        name: row.company_name || '',
+        tradeName: row.trade_name || '',
+        document: row.tax_id || '',
+        phone: row.phone || '',
+        whatsapp: row.whatsapp || '',
+        email: row.email || '',
+        address: row.address || '',
+        socials: row.social_links || '',
+        brandColor: row.brand_color || '#2563EB'
+      };
+    }
+
+    function mapCompanyToDb(company) {
+      return {
+        user_id: currentUser.id,
+        company_name: company.name || '',
+        trade_name: company.tradeName || '',
+        tax_id: company.document || '',
+        phone: company.phone || '',
+        whatsapp: company.whatsapp || '',
+        email: company.email || '',
+        address: company.address || '',
+        social_links: company.socials || '',
+        brand_color: company.brandColor || '#2563EB',
+        logo_url: company.logo || null,
+        updated_at: new Date().toISOString()
+      };
+    }
+
+    function mapClientFromDb(row) {
+      return {
+        id: row.id,
+        name: row.name || '',
+        document: row.tax_id || '',
+        phone: row.phone || '',
+        email: row.email || '',
+        address: row.address || '',
+        createdAt: row.created_at
+      };
+    }
+
+    function mapCatalogFromDb(row) {
+      return {
+        id: row.id,
+        name: row.name || '',
+        description: row.description || '',
+        unit: row.unit || 'un',
+        price: Number(row.unit_price) || 0,
+        createdAt: row.created_at
+      };
+    }
+
+    function mapQuoteFromDb(row) {
+      return {
+        id: row.id,
+        _isNew: false,
+        number: row.quote_number || '0001',
+        issueDate: row.issue_date || todayISO(),
+        validUntil: row.valid_until || '',
+        executionTime: row.delivery_time || '',
+        paymentTerms: row.payment_method || '',
+        status: row.status || 'Rascunho',
+        template: templateToApp(row.template),
+        client: {
+          id: row.client_id || row.client_snapshot?.id || '',
+          name: row.client_snapshot?.name || '',
+          document: row.client_snapshot?.document || row.client_snapshot?.tax_id || '',
+          phone: row.client_snapshot?.phone || '',
+          email: row.client_snapshot?.email || '',
+          address: row.client_snapshot?.address || ''
+        },
+        items: Array.isArray(row.items) && row.items.length > 0 ? row.items.map(it => ({
+          ...it,
+          requestDate: it.requestDate || ''
+        })) : [
+          { id: uid('it'), name: '', description: '', requestDate: '', qty: 1, unit: 'un', unitPrice: 0, discountType: 'fixed', discountValue: 0 }
+        ],
+        generalDiscountType: row.discount_type === 'percent' ? 'percent' : 'fixed',
+        generalDiscountValue: Number(row.discount_value) || 0,
+        additionalFees: Number(row.extra_fees) || 0,
+        shippingFee: Number(row.shipping) || 0,
+        notes: row.notes || '',
+        includeSignature: true,
+        total: Number(row.total) || 0,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+      };
+    }
+
+    function mapQuoteToDb(q) {
+      const totals = calcQuoteTotals(q);
+      const clientIdCandidate = q.client?.id || '';
+      const validClientId = isValidUUID(clientIdCandidate) && state.clients.some(c => c.id === clientIdCandidate)
+        ? clientIdCandidate
+        : null;
+
+      return {
+        user_id: currentUser.id,
+        quote_number: String(q.number || '0001').trim(),
+        issue_date: q.issueDate || todayISO(),
+        valid_until: q.validUntil ? q.validUntil : null,
+        delivery_time: q.executionTime || '',
+        payment_method: q.paymentTerms || '',
+        status: q.status || 'Rascunho',
+        template: templateToDb(q.template),
+        client_id: validClientId,
+        client_snapshot: {
+          id: validClientId || '',
+          name: q.client?.name || '',
+          document: q.client?.document || '',
+          phone: q.client?.phone || '',
+          email: q.client?.email || '',
+          address: q.client?.address || ''
+        },
+        items: (q.items || []).map(it => ({
+          id: it.id || uid('it'),
+          name: it.name || '',
+          description: it.description || '',
+          requestDate: it.requestDate || '',
+          qty: Number(it.qty) || 0,
+          unit: it.unit || 'un',
+          unitPrice: Number(it.unitPrice) || 0,
+          discountType: it.discountType === 'percent' ? 'percent' : 'fixed',
+          discountValue: Number(it.discountValue) || 0
+        })),
+        discount_type: q.generalDiscountType === 'percent' ? 'percent' : 'fixed',
+        discount_value: Number(q.generalDiscountValue) || 0,
+        extra_fees: Number(q.additionalFees) || 0,
+        shipping: Number(q.shippingFee) || 0,
+        notes: q.notes || '',
+        total: Number(totals.grandTotal.toFixed(2)),
+        updated_at: new Date().toISOString()
+      };
+    }
+
+    function extractLogoStoragePath(url) {
+      if (!url || typeof url !== 'string') return null;
+      const marker = `/storage/v1/object/public/${LOGOS_BUCKET}/`;
+      const idx = url.indexOf(marker);
+      if (idx === -1) return null;
+      return decodeURIComponent(url.slice(idx + marker.length).split('?')[0]);
+    }
+
+    async function syncAllFromSupabase(showFeedback = false) {
+      if (!sb || !currentUser) return;
+      setSyncBadge('saving', 'Sincronizando...');
+      try {
+        const [companyRes, clientsRes, catalogRes, quotesRes] = await Promise.all([
+          sb.from('company_settings').select('*').eq('user_id', currentUser.id).maybeSingle(),
+          sb.from('clients').select('*').order('created_at', { ascending: false }),
+          sb.from('catalog_items').select('*').order('created_at', { ascending: false }),
+          sb.from('quotes').select('*').order('created_at', { ascending: false })
+        ]);
+
+        if (companyRes.error) throw companyRes.error;
+        if (clientsRes.error) throw clientsRes.error;
+        if (catalogRes.error) throw catalogRes.error;
+        if (quotesRes.error) throw quotesRes.error;
+
+        state.company = mapCompanyFromDb(companyRes.data);
+        state.clients = (clientsRes.data || []).map(mapClientFromDb);
+        state.products = (catalogRes.data || []).map(mapCatalogFromDb);
+        state.quotes = (quotesRes.data || []).map(mapQuoteFromDb);
+        state.nextQuoteNumber = computeNextQuoteNumber();
+
+        applyBrandColor(state.company.brandColor);
+        updateSidebarMeta();
+        setSyncBadge('synced', 'Sincronizado');
+
+        // Re-render current screen with fresh data
+        navigate(currentRoute);
+
+        if (showFeedback) {
+          showToast('Dados atualizados!');
+        }
+      } catch (err) {
+        console.error('Erro ao sincronizar com o Banco de dados:', err);
+        setSyncBadge('error', 'Erro ao sincronizar');
+        showToast('Erro ao carregar dados do Banco de dados: ' + (err.message || err), 'error');
+      }
+    }
+
+    function applyBrandColor(hex) {
+      const color = hex || '#2563EB';
+      document.documentElement.style.setProperty('--brand-color', color);
+    }
+
+    function updateSidebarMeta() {
+      const countEl = document.getElementById('sidebar-quotes-count');
+      if (countEl) countEl.textContent = (state.quotes || []).length;
+
+      const logoEl = document.getElementById('sidebar-company-logo');
+      if (logoEl) {
+        if (state.company.logo) {
+          logoEl.innerHTML = `<img src="${escapeHtml(state.company.logo)}" alt="Logo" class="w-full h-full object-contain p-0.5" />`;
+        } else {
+          logoEl.innerHTML = `<i data-lucide="building-2" class="w-4 h-4 text-slate-400"></i>`;
+        }
+      }
+      const nameEl = document.getElementById('sidebar-company-name');
+      if (nameEl) nameEl.textContent = state.company.tradeName || state.company.name || 'Sua Empresa';
+      const docEl = document.getElementById('sidebar-company-doc');
+      if (docEl) docEl.textContent = state.company.document || 'Configure seus dados';
+
+      const emailEl = document.getElementById('sidebar-user-email');
+      if (emailEl) emailEl.textContent = currentUser?.email || '—';
+      lucide.createIcons();
+    }
+
+    /*************************************************************************
+     * 2. UTILITÁRIOS (Formatação, Máscaras, Cálculos, Toast, Modal)
+     *************************************************************************/
+    function formatBRL(val) {
+      const num = Number(val) || 0;
+      return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function formatDateBR(dateStr) {
+      if (!dateStr) return '-';
+      const parts = dateStr.split('-');
+      if (parts.length !== 3) return dateStr;
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+
+    function todayISO() {
+      const d = new Date();
+      return d.toISOString().split('T')[0];
+    }
+
+    function addDaysISO(days) {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      return d.toISOString().split('T')[0];
+    }
+
+    function maskDocument(val) {
+      let v = (val || '').replace(/\D/g, '').slice(0, 14);
+      if (v.length <= 11) {
+        v = v.replace(/(\d{3})(\d)/, '$1.$2');
+        v = v.replace(/(\d{3})(\d)/, '$1.$2');
+        v = v.replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+      } else {
+        v = v.replace(/^(\d{2})(\d)/, '$1.$2');
+        v = v.replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3');
+        v = v.replace(/\.(\d{3})(\d)/, '.$1/$2');
+        v = v.replace(/(\d{4})(\d)/, '$1-$2');
+      }
+      return v;
+    }
+
+    function maskPhone(val) {
+      let v = (val || '').replace(/\D/g, '').slice(0, 11);
+      if (v.length > 10) {
+        v = v.replace(/^(\d{2})(\d{5})(\d{4})/, '($1) $2-$3');
+      } else if (v.length > 6) {
+        v = v.replace(/^(\d{2})(\d{4})(\d{0,4})/, '($1) $2-$3');
+      } else if (v.length > 2) {
+        v = v.replace(/^(\d{2})(\d{0,5})/, '($1) $2');
+      } else if (v.length > 0) {
+        v = v.replace(/^(\d{0,2})/, '($1');
+      }
+      return v;
+    }
+
+    function uid(prefix = 'id') {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function calcItemValues(item) {
+      const qty = Number(item.qty) || 0;
+      const unitPrice = Number(item.unitPrice) || 0;
+      const gross = qty * unitPrice;
+      const dVal = Number(item.discountValue) || 0;
+      let discount = 0;
+      if (item.discountType === 'percent') {
+        discount = gross * (Math.min(100, Math.max(0, dVal)) / 100);
+      } else {
+        discount = Math.min(gross, Math.max(0, dVal));
+      }
+      const total = Math.max(0, gross - discount);
+      return { gross, discount, total };
+    }
+
+    function calcQuoteTotals(q) {
+      let subtotal = 0;
+      let itemsDiscount = 0;
+      (q.items || []).forEach(it => {
+        const res = calcItemValues(it);
+        subtotal += res.gross;
+        itemsDiscount += res.discount;
+      });
+      const afterItemsDiscount = Math.max(0, subtotal - itemsDiscount);
+      const gdVal = Number(q.generalDiscountValue) || 0;
+      let generalDiscount = 0;
+      if (q.generalDiscountType === 'percent') {
+        generalDiscount = afterItemsDiscount * (Math.min(100, Math.max(0, gdVal)) / 100);
+      } else {
+        generalDiscount = Math.min(afterItemsDiscount, Math.max(0, gdVal));
+      }
+      const additionalFees = Number(q.additionalFees) || 0;
+      const shippingFee = Number(q.shippingFee) || 0;
+      const grandTotal = Math.max(0, afterItemsDiscount - generalDiscount + additionalFees + shippingFee);
+      return { subtotal, itemsDiscount, generalDiscount, additionalFees, shippingFee, grandTotal };
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        success: 'bg-slate-900 text-white border-slate-800',
+        error: 'bg-rose-600 text-white border-rose-700',
+        info: 'bg-blue-600 text-white border-blue-700'
+      };
+      const icons = {
+        success: 'check-circle-2',
+        error: 'alert-circle',
+        info: 'info'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto toast-enter flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium ${colors[type] || colors.success}`;
+      el.innerHTML = `<i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0"></i><span class="flex-1">${escapeHtml(message)}</span>`;
+      container.appendChild(el);
+      lucide.createIcons();
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateX(20px)';
+        el.style.transition = 'all 0.25s ease';
+        setTimeout(() => el.remove(), 250);
+      }, 3200);
+    }
+
+    let confirmCallback = null;
+    function openConfirmModal(title, message, onConfirm, confirmText = 'Sim, excluir') {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      const okBtn = document.getElementById('confirm-ok-btn');
+      okBtn.textContent = confirmText;
+      okBtn.disabled = false;
+      confirmCallback = onConfirm;
+      okBtn.onclick = async () => {
+        if (!confirmCallback) return closeConfirmModal();
+        const fn = confirmCallback;
+        okBtn.disabled = true;
+        okBtn.textContent = 'Processando...';
+        try {
+          await fn();
+        } finally {
+          okBtn.disabled = false;
+          okBtn.textContent = confirmText;
+          closeConfirmModal();
+        }
+      };
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeConfirmModal() {
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      confirmCallback = null;
+    }
+
+    function toggleSidebar(open) {
+      const sidebar = document.getElementById('sidebar');
+      const overlay = document.getElementById('mobile-overlay');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        overlay.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        overlay.classList.add('hidden');
+      }
+    }
+
+    /*************************************************************************
+     * 3. NAVEGAÇÃO
+     *************************************************************************/
+    function navigate(route) {
+      currentRoute = route;
+      toggleSidebar(false);
+
+      // Update active nav button styles
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        if (btn.dataset.nav === route) {
+          btn.className = 'nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold bg-brand-soft text-brand transition-colors';
+        } else {
+          btn.className = 'nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors';
+        }
+      });
+
+      const titles = {
+        dashboard: 'Dashboard',
+        editor: editorQuote && state.quotes.some(q => q.id === editorQuote.id) ? `Editar Orçamento #${editorQuote.number}` : 'Novo Orçamento',
+        quotes: 'Meus Orçamentos',
+        clients: 'Clientes',
+        products: 'Produtos e Serviços',
+        settings: 'Configurações da Empresa'
+      };
+      document.getElementById('page-title').textContent = titles[route] || 'OrçaPro';
+
+      const main = document.getElementById('main-content');
+      if (route === 'dashboard') renderDashboard(main);
+      else if (route === 'editor') renderEditor(main);
+      else if (route === 'quotes') renderQuotesPage(main);
+      else if (route === 'clients') renderClientsPage(main);
+      else if (route === 'products') renderProductsPage(main);
+      else if (route === 'settings') renderSettingsPage(main);
+
+      lucide.createIcons();
+    }
+
+    /*************************************************************************
+     * 4. DASHBOARD
+     *************************************************************************/
+    let dashFilter = { search: '', status: 'all', dateFrom: '', dateTo: '' };
+
+    function renderDashboard(container) {
+      const now = new Date();
+      const dateText = now.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+
+      const totalQuotes = state.quotes.length;
+      const sentCount = state.quotes.filter(q => q.status === 'Enviado').length;
+      const approvedCount = state.quotes.filter(q => q.status === 'Aprovado').length;
+      const pendingCount = state.quotes.filter(q => q.status === 'Rascunho' || q.status === 'Aguardando aprovação').length;
+      const totalValue = state.quotes.reduce((acc, q) => acc + calcQuoteTotals(q).grandTotal, 0);
+      const approvedValue = state.quotes.filter(q => q.status === 'Aprovado').reduce((acc, q) => acc + calcQuoteTotals(q).grandTotal, 0);
+
+      // Chart data by status
+      const statusCounts = STATUS_LIST.map(st => ({
+        status: st,
+        count: state.quotes.filter(q => q.status === st).length
+      }));
+      const maxCount = Math.max(1, ...statusCounts.map(s => s.count));
+
+      const filteredQuotes = state.quotes.filter(q => {
+        const s = dashFilter.search.toLowerCase().trim();
+        const matchSearch = !s || q.number.toLowerCase().includes(s) || (q.client?.name || '').toLowerCase().includes(s);
+        const matchStatus = dashFilter.status === 'all' || q.status === dashFilter.status;
+        const matchFrom = !dashFilter.dateFrom || q.issueDate >= dashFilter.dateFrom;
+        const matchTo = !dashFilter.dateTo || q.issueDate <= dashFilter.dateTo;
+        return matchSearch && matchStatus && matchFrom && matchTo;
+      }).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+      container.innerHTML = `
+        <div class="space-y-6 fade-in">
+          <!-- Hero greeting -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-bold text-slate-900">Olá, ${escapeHtml(state.company.tradeName || 'Bem-vindo')}!</h2>
+              <p class="text-sm text-slate-500 mt-1 capitalize">${dateText} — Acompanhe seus orçamentos e fechamentos em tempo real.</p>
+            </div>
+            <button onclick="startNewQuote()" class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-brand text-white font-semibold text-sm shadow-sm transition-all active:scale-95 shrink-0">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              Novo orçamento
+            </button>
+          </div>
+
+          <!-- KPI Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Criados</span>
+                <div class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center"><i data-lucide="files" class="w-4 h-4"></i></div>
+              </div>
+              <p class="text-2xl font-bold text-slate-900">${totalQuotes}</p>
+              <p class="text-xs text-slate-400 mt-1">Total de orçamentos</p>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Enviados</span>
+                <div class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center"><i data-lucide="send" class="w-4 h-4"></i></div>
+              </div>
+              <p class="text-2xl font-bold text-blue-600">${sentCount}</p>
+              <p class="text-xs text-slate-400 mt-1">Aguardando retorno</p>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Aprovados</span>
+                <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center"><i data-lucide="check-circle-2" class="w-4 h-4"></i></div>
+              </div>
+              <p class="text-2xl font-bold text-emerald-600">${approvedCount}</p>
+              <p class="text-xs text-emerald-600/80 font-medium mt-1">${formatBRL(approvedValue)}</p>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Pendentes</span>
+                <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center"><i data-lucide="clock" class="w-4 h-4"></i></div>
+              </div>
+              <p class="text-2xl font-bold text-amber-600">${pendingCount}</p>
+              <p class="text-xs text-slate-400 mt-1">Rascunho / Em análise</p>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm sm:col-span-2 xl:col-span-1">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Valor Total</span>
+                <div class="w-8 h-8 rounded-lg bg-brand-soft text-brand flex items-center justify-center"><i data-lucide="wallet" class="w-4 h-4"></i></div>
+              </div>
+              <p class="text-xl sm:text-2xl font-bold text-slate-900 truncate" title="${formatBRL(totalValue)}">${formatBRL(totalValue)}</p>
+              <p class="text-xs text-slate-400 mt-1">Volume orçado</p>
+            </div>
+          </div>
+
+          <!-- Chart + Quick Stats -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm">
+              <div class="flex items-center justify-between mb-5">
+                <div>
+                  <h3 class="text-base font-bold text-slate-900">Distribuição por Status</h3>
+                  <p class="text-xs text-slate-500">Visão rápida do funil de orçamentos</p>
+                </div>
+              </div>
+              <div class="space-y-3.5">
+                ${statusCounts.map(s => {
+                  const pct = Math.round((s.count / maxCount) * 100);
+                  const barColors = {
+                    'Rascunho': 'bg-slate-400',
+                    'Enviado': 'bg-blue-500',
+                    'Aguardando aprovação': 'bg-amber-500',
+                    'Aprovado': 'bg-emerald-500',
+                    'Recusado': 'bg-rose-500',
+                    'Expirado': 'bg-purple-500'
+                  };
+                  return `
+                    <div class="flex items-center gap-3">
+                      <span class="text-xs font-medium text-slate-600 w-36 truncate">${s.status}</span>
+                      <div class="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div class="h-full rounded-full ${barColors[s.status]} transition-all duration-500" style="width: ${pct}%"></div>
+                      </div>
+                      <span class="text-xs font-bold text-slate-800 w-6 text-right">${s.count}</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">Taxa de Conversão</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Baseada nos orçamentos aprovados</p>
+                <div class="mt-6 flex items-end gap-2">
+                  <span class="text-4xl font-extrabold text-brand">${totalQuotes ? Math.round((approvedCount / totalQuotes) * 100) : 0}%</span>
+                  <span class="text-xs text-slate-500 mb-1.5">de aprovação</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden mt-3">
+                  <div class="h-full bg-brand rounded-full" style="width: ${totalQuotes ? Math.round((approvedCount / totalQuotes) * 100) : 0}%"></div>
+                </div>
+              </div>
+              <div class="pt-5 mt-5 border-t border-slate-100 grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span class="text-slate-400 block">Clientes</span>
+                  <span class="font-bold text-slate-800 text-sm">${state.clients.length} cadastrados</span>
+                </div>
+                <div>
+                  <span class="text-slate-400 block">Catálogo</span>
+                  <span class="font-bold text-slate-800 text-sm">${state.products.length} itens</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent Quotes Table -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">Orçamentos Recentes</h3>
+                <p class="text-xs text-slate-500">Pesquise, filtre ou execute ações rápidas</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="relative flex-1 sm:flex-none">
+                  <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input type="text" placeholder="Número ou cliente..." value="${escapeHtml(dashFilter.search)}"
+                    oninput="dashFilter.search=this.value; renderDashboard(document.getElementById('main-content'))"
+                    class="w-full sm:w-52 pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                </div>
+                <select onchange="dashFilter.status=this.value; renderDashboard(document.getElementById('main-content'))"
+                  class="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 ring-brand">
+                  <option value="all" ${dashFilter.status === 'all' ? 'selected' : ''}>Todos os status</option>
+                  ${STATUS_LIST.map(s => `<option value="${s}" ${dashFilter.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+                </select>
+                <input type="date" value="${dashFilter.dateFrom}"
+                  onchange="dashFilter.dateFrom=this.value; renderDashboard(document.getElementById('main-content'))"
+                  class="px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white" title="Data inicial" />
+                <input type="date" value="${dashFilter.dateTo}"
+                  onchange="dashFilter.dateTo=this.value; renderDashboard(document.getElementById('main-content'))"
+                  class="px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white" title="Data final" />
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              ${filteredQuotes.length === 0 ? `
+                <div class="p-10 text-center">
+                  <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                    <i data-lucide="file-search" class="w-6 h-6"></i>
+                  </div>
+                  <p class="text-sm font-semibold text-slate-700">Nenhum orçamento encontrado</p>
+                  <p class="text-xs text-slate-400 mt-1">Tente ajustar os filtros ou crie um novo orçamento agora.</p>
+                </div>
+              ` : `
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-slate-50/80 border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th class="py-3 px-5">Número</th>
+                      <th class="py-3 px-4">Cliente</th>
+                      <th class="py-3 px-4">Emissão</th>
+                      <th class="py-3 px-4">Status</th>
+                      <th class="py-3 px-4 text-right">Valor Total</th>
+                      <th class="py-3 px-5 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 text-sm">
+                    ${filteredQuotes.slice(0, 8).map(q => {
+                      const total = calcQuoteTotals(q).grandTotal;
+                      return `
+                        <tr class="hover:bg-slate-50/70 transition-colors">
+                          <td class="py-3.5 px-5 font-bold text-slate-900">#${q.number}</td>
+                          <td class="py-3.5 px-4">
+                            <p class="font-medium text-slate-800 truncate max-w-[220px]">${escapeHtml(q.client?.name || 'Sem cliente')}</p>
+                            <p class="text-[11px] text-slate-400">${escapeHtml(q.client?.document || '')}</p>
+                          </td>
+                          <td class="py-3.5 px-4 text-slate-600 text-xs whitespace-nowrap">${formatDateBR(q.issueDate)}</td>
+                          <td class="py-3.5 px-4 whitespace-nowrap">
+                            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border ${STATUS_STYLES[q.status] || ''}">
+                              ${q.status}
+                            </span>
+                          </td>
+                          <td class="py-3.5 px-4 text-right font-bold text-slate-900 whitespace-nowrap">${formatBRL(total)}</td>
+                          <td class="py-3.5 px-5 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1">
+                              <button onclick="openPreviewModal('${q.id}')" title="Visualizar" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand"><i data-lucide="eye" class="w-4 h-4"></i></button>
+                              <button onclick="editQuote('${q.id}')" title="Editar" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                              <button onclick="duplicateQuote('${q.id}')" title="Duplicar" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                              <button onclick="exportQuoteByIdPDF('${q.id}')" title="Exportar PDF" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand"><i data-lucide="download" class="w-4 h-4"></i></button>
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              `}
+            </div>
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    /*************************************************************************
+     * 5. CRIAÇÃO / EDIÇÃO DE ORÇAMENTO (SPLIT-SCREEN)
+     *************************************************************************/
+    function startNewQuote() {
+      if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+      const nextNum = String(computeNextQuoteNumber()).padStart(4, '0');
+      editorQuote = {
+        id: null,
+        _isNew: true,
+        number: nextNum,
+        issueDate: todayISO(),
+        validUntil: addDaysISO(15),
+        executionTime: '15 dias úteis',
+        paymentTerms: '50% de entrada e 50% na entrega',
+        status: 'Rascunho',
+        template: 'moderno',
+        client: { id: '', name: '', document: '', phone: '', email: '', address: '' },
+        items: [
+          { id: uid('it'), name: '', description: '', requestDate: '', qty: 1, unit: 'un', unitPrice: 0, discountType: 'fixed', discountValue: 0 }
+        ],
+        generalDiscountType: 'fixed',
+        generalDiscountValue: 0,
+        additionalFees: 0,
+        shippingFee: 0,
+        notes: 'Orçamento válido pelo prazo informado acima. Valores sujeitos a alteração após vencimento.',
+        includeSignature: true,
+        createdAt: new Date().toISOString()
+      };
+      editorMobileTab = 'form';
+      navigate('editor');
+    }
+
+    function editQuote(id) {
+      if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+      const found = state.quotes.find(q => q.id === id);
+      if (!found) return;
+      editorQuote = JSON.parse(JSON.stringify(found));
+      editorQuote._isNew = false;
+      editorMobileTab = 'form';
+      navigate('editor');
+    }
+
+    function setAutosaveStatus(mode, text) {
+      const el = document.getElementById('autosave-status');
+      if (!el) return;
+      if (mode === 'saving') {
+        el.className = 'text-[11px] text-blue-600 font-medium flex items-center gap-1';
+        el.innerHTML = `<i data-lucide="loader-2" class="w-3 h-3 animate-spin"></i> ${escapeHtml(text || 'Salvando...')}`;
+      } else if (mode === 'error') {
+        el.className = 'text-[11px] text-rose-600 font-medium flex items-center gap-1';
+        el.innerHTML = `<i data-lucide="alert-circle" class="w-3 h-3"></i> ${escapeHtml(text || 'Erro ao salvar')}`;
+      } else if (mode === 'unsaved') {
+        el.className = 'text-[11px] text-amber-600 font-medium flex items-center gap-1';
+        el.innerHTML = `<i data-lucide="cloud" class="w-3 h-3"></i> ${escapeHtml(text || 'Novo orçamento — clique em Salvar para gravar')}`;
+      } else {
+        el.className = 'text-[11px] text-emerald-600 font-medium flex items-center gap-1';
+        el.innerHTML = `<i data-lucide="cloud-check" class="w-3 h-3"></i> ${escapeHtml(text || 'Salvo!')}`;
+      }
+      lucide.createIcons();
+    }
+
+    function scheduleQuoteAutosave() {
+      if (!editorQuote) return;
+      if (editorQuote._isNew) {
+        setAutosaveStatus('unsaved', 'Não salvo — clique em Salvar Orçamento');
+        return;
+      }
+      setAutosaveStatus('saving', 'Salvando alterações...');
+      setSyncBadge('saving', 'Salvando...');
+      if (autosaveTimer) clearTimeout(autosaveTimer);
+      autosaveTimer = setTimeout(() => {
+        persistQuoteToSupabase({ silent: true });
+      }, 1500);
+    }
+
+    function renderEditor(container) {
+      if (!editorQuote) startNewQuote();
+
+      container.innerHTML = `
+        <div class="fade-in space-y-4">
+          <!-- Top Action Bar -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+            <div class="flex items-center gap-3">
+              <button onclick="navigate('quotes')" class="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50" title="Voltar">
+                <i data-lucide="arrow-left" class="w-4 h-4"></i>
+              </button>
+              <div>
+                <h2 class="text-sm sm:text-base font-bold text-slate-900">Orçamento #${escapeHtml(editorQuote.number)}</h2>
+                <p id="autosave-status" class="text-[11px] ${editorQuote._isNew ? 'text-amber-600' : 'text-emerald-600'} font-medium flex items-center gap-1">
+                  <i data-lucide="${editorQuote._isNew ? 'cloud' : 'cloud-check'}" class="w-3 h-3"></i> ${editorQuote._isNew ? 'Não salvo — clique em Salvar Orçamento' : 'Salvo!'}
+                </p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="shareCurrentQuoteWhatsApp()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors">
+                <i data-lucide="message-circle" class="w-3.5 h-3.5"></i> <span class="hidden sm:inline">WhatsApp</span>
+              </button>
+              <button onclick="printCurrentQuote()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors">
+                <i data-lucide="printer" class="w-3.5 h-3.5"></i> <span class="hidden sm:inline">Imprimir</span>
+              </button>
+              <button onclick="exportCurrentQuotePDF()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i> EXPORTAR PDF
+              </button>
+              <button id="save-quote-btn" onclick="saveCurrentQuote()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold shadow-sm transition-all active:scale-95">
+                <i data-lucide="save" class="w-3.5 h-3.5"></i> Salvar Orçamento
+              </button>
+            </div>
+          </div>
+
+          <!-- Mobile Tab Switcher -->
+          <div class="flex xl:hidden bg-white p-1 rounded-xl border border-slate-200 shadow-sm">
+            <button onclick="editorMobileTab='form'; renderEditor(document.getElementById('main-content'))"
+              class="flex-1 py-2 text-xs font-semibold rounded-lg transition-colors ${editorMobileTab === 'form' ? 'bg-brand text-white' : 'text-slate-600'}">
+              1. Formulário
+            </button>
+            <button onclick="editorMobileTab='preview'; renderEditor(document.getElementById('main-content'))"
+              class="flex-1 py-2 text-xs font-semibold rounded-lg transition-colors ${editorMobileTab === 'preview' ? 'bg-brand text-white' : 'text-slate-600'}">
+              2. Pré-visualização A4
+            </button>
+          </div>
+
+          <!-- Split Screen Grid -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            <!-- LEFT: FORM -->
+            <div class="xl:col-span-6 space-y-5 ${editorMobileTab === 'preview' ? 'hidden xl:block' : 'block'}">
+              <!-- Dados do Orçamento -->
+              <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-lg bg-brand-soft text-brand flex items-center justify-center text-xs font-bold">1</span>
+                  Dados do Orçamento
+                </h3>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Número</label>
+                    <input type="text" value="${escapeHtml(editorQuote.number)}" oninput="updateQuoteField('number', this.value)"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand font-semibold" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Data de Emissão</label>
+                    <input type="date" value="${editorQuote.issueDate}" oninput="updateQuoteField('issueDate', this.value)"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Válido até</label>
+                    <input type="date" value="${editorQuote.validUntil}" oninput="updateQuoteField('validUntil', this.value)"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Prazo de execução/entrega</label>
+                    <input type="text" value="${escapeHtml(editorQuote.executionTime)}" oninput="updateQuoteField('executionTime', this.value)"
+                      placeholder="Ex: 15 dias úteis"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Status</label>
+                    <select onchange="updateQuoteField('status', this.value)"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 ring-brand">
+                      ${STATUS_LIST.map(s => `<option value="${s}" ${editorQuote.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Forma de pagamento</label>
+                  <input type="text" value="${escapeHtml(editorQuote.paymentTerms)}" oninput="updateQuoteField('paymentTerms', this.value)"
+                    placeholder="Ex: 50% de entrada via PIX e 50% na entrega"
+                    class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                </div>
+              </section>
+
+              <!-- Dados do Cliente -->
+              <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-lg bg-brand-soft text-brand flex items-center justify-center text-xs font-bold">2</span>
+                    Dados do Cliente
+                  </h3>
+                  <select onchange="selectExistingClient(this.value)"
+                    class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 max-w-[200px]">
+                    <option value="">Puxar cliente salvo...</option>
+                    ${state.clients.map(c => `<option value="${c.id}" ${editorQuote.client?.id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Nome completo ou Razão Social *</label>
+                    <input type="text" value="${escapeHtml(editorQuote.client?.name)}" oninput="updateClientField('name', this.value)"
+                      placeholder="Nome do cliente ou empresa"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">CPF ou CNPJ</label>
+                    <input type="text" value="${escapeHtml(editorQuote.client?.document)}" oninput="this.value=maskDocument(this.value); updateClientField('document', this.value)"
+                      placeholder="000.000.000-00"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Telefone / WhatsApp</label>
+                    <input type="text" value="${escapeHtml(editorQuote.client?.phone)}" oninput="this.value=maskPhone(this.value); updateClientField('phone', this.value)"
+                      placeholder="(00) 00000-0000"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-medium text-slate-600 mb-1">E-mail</label>
+                    <input type="email" value="${escapeHtml(editorQuote.client?.email)}" oninput="updateClientField('email', this.value)"
+                      placeholder="cliente@email.com"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Endereço</label>
+                    <input type="text" value="${escapeHtml(editorQuote.client?.address)}" oninput="updateClientField('address', this.value)"
+                      placeholder="Rua, número, bairro, cidade - UF"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                  </div>
+                </div>
+              </section>
+
+              <!-- Produtos e Serviços -->
+              <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-lg bg-brand-soft text-brand flex items-center justify-center text-xs font-bold">3</span>
+                    Produtos e Serviços
+                  </h3>
+                  <div class="flex items-center gap-2">
+                    <select onchange="addProductFromCatalog(this.value); this.value='';"
+                      class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 max-w-[170px]">
+                      <option value="">+ Do catálogo...</option>
+                      ${state.products.map(p => `<option value="${p.id}">${escapeHtml(p.name)} (${formatBRL(p.price)})</option>`).join('')}
+                    </select>
+                    <button onclick="addBlankItem()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-soft text-brand text-xs font-semibold hover:opacity-90">
+                      <i data-lucide="plus" class="w-3.5 h-3.5"></i> Novo item
+                    </button>
+                  </div>
+                </div>
+
+                <div id="editor-items-list" class="space-y-3">
+                  ${editorQuote.items.map((it, idx) => renderItemFormCard(it, idx)).join('')}
+                </div>
+              </section>
+
+              <!-- Descontos, Taxas e Observações -->
+              <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-lg bg-brand-soft text-brand flex items-center justify-center text-xs font-bold">4</span>
+                  Totais, Taxas e Observações
+                </h3>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Desconto geral</label>
+                    <div class="flex">
+                      <select onchange="updateQuoteField('generalDiscountType', this.value)"
+                        class="px-2 py-2 text-xs rounded-l-xl border border-r-0 border-slate-200 bg-slate-50">
+                        <option value="fixed" ${editorQuote.generalDiscountType === 'fixed' ? 'selected' : ''}>R$</option>
+                        <option value="percent" ${editorQuote.generalDiscountType === 'percent' ? 'selected' : ''}>%</option>
+                      </select>
+                      <input type="number" step="0.01" min="0" value="${editorQuote.generalDiscountValue || 0}"
+                        oninput="updateQuoteField('generalDiscountValue', parseFloat(this.value) || 0)"
+                        class="w-full px-3 py-2 text-sm rounded-r-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Taxas adicionais (R$)</label>
+                    <input type="number" step="0.01" min="0" value="${editorQuote.additionalFees || 0}"
+                      oninput="updateQuoteField('additionalFees', parseFloat(this.value) || 0)"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">Frete (R$)</label>
+                    <input type="number" step="0.01" min="0" value="${editorQuote.shippingFee || 0}"
+                      oninput="updateQuoteField('shippingFee', parseFloat(this.value) || 0)"
+                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Observações adicionais</label>
+                  <textarea rows="3" oninput="updateQuoteField('notes', this.value)"
+                    placeholder="Condições gerais, garantias, informações bancárias..."
+                    class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand">${escapeHtml(editorQuote.notes)}</textarea>
+                </div>
+                <label class="flex items-center gap-2 cursor-pointer text-sm text-slate-700">
+                  <input type="checkbox" ${editorQuote.includeSignature ? 'checked' : ''}
+                    onchange="updateQuoteField('includeSignature', this.checked)"
+                    class="w-4 h-4 rounded text-brand focus:ring-brand" />
+                  <span>Incluir espaço para assinatura no documento</span>
+                </label>
+              </section>
+            </div>
+
+            <!-- RIGHT: LIVE A4 PREVIEW -->
+            <div class="xl:col-span-6 ${editorMobileTab === 'form' ? 'hidden xl:block' : 'block'} xl:sticky xl:top-20 space-y-3">
+              <!-- Template Selector -->
+              <div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-slate-500 pl-1">Modelo do documento:</span>
+                <div class="flex items-center gap-1.5">
+                  ${[
+                    { id: 'moderno', label: 'Moderno' },
+                    { id: 'classico', label: 'Clássico' },
+                    { id: 'executivo', label: 'Executivo' }
+                  ].map(tpl => `
+                    <button onclick="updateQuoteField('template', '${tpl.id}'); renderEditor(document.getElementById('main-content'))"
+                      class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${editorQuote.template === tpl.id ? 'bg-brand text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                      ${tpl.label}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <!-- Preview Wrapper -->
+              <div class="bg-slate-200/70 rounded-2xl p-3 sm:p-5 overflow-auto border border-slate-300/60 max-h-[82vh]">
+                <div id="live-preview-container" class="origin-top mx-auto" style="max-width: 100%; transform-origin: top center;">
+                  ${renderDocumentHTML(editorQuote, state.company)}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    function renderItemFormCard(it, idx) {
+      const calc = calcItemValues(it);
+      return `
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-bold uppercase text-slate-400">Item #${idx + 1}</span>
+            <button onclick="removeItem(${idx})" class="text-rose-500 hover:text-rose-700 p-1 rounded-lg hover:bg-rose-50" title="Remover item">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+            <div class="sm:col-span-2">
+              <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Produto / Serviço</label>
+              <input type="text" value="${escapeHtml(it.name)}" placeholder="Nome do produto ou serviço"
+                oninput="updateItemField(${idx}, 'name', this.value)"
+                class="w-full px-3 py-1.5 text-sm font-medium bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Data de solicitação</label>
+              <input type="date" value="${escapeHtml(it.requestDate || '')}"
+                oninput="updateItemField(${idx}, 'requestDate', this.value)"
+                class="w-full px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+            </div>
+          </div>
+          <textarea rows="2" placeholder="Descrição detalhada (opcional)"
+            oninput="updateItemField(${idx}, 'description', this.value)"
+            class="w-full px-3 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 ring-brand">${escapeHtml(it.description)}</textarea>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div>
+              <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Qtd</label>
+              <input type="number" step="0.01" min="0" value="${it.qty}"
+                oninput="updateItemField(${idx}, 'qty', parseFloat(this.value) || 0)"
+                class="w-full px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-200" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Unidade</label>
+              <select onchange="updateItemField(${idx}, 'unit', this.value)"
+                class="w-full px-2 py-1.5 text-xs bg-white rounded-lg border border-slate-200">
+                ${UNIT_LIST.map(u => `<option value="${u}" ${it.unit === u ? 'selected' : ''}>${u}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Vlr. Unit. (R$)</label>
+              <input type="number" step="0.01" min="0" value="${it.unitPrice}"
+                oninput="updateItemField(${idx}, 'unitPrice', parseFloat(this.value) || 0)"
+                class="w-full px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-200" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Desconto</label>
+              <div class="flex">
+                <select onchange="updateItemField(${idx}, 'discountType', this.value)"
+                  class="px-1 py-1.5 text-[10px] bg-slate-100 rounded-l-lg border border-r-0 border-slate-200">
+                  <option value="fixed" ${it.discountType === 'fixed' ? 'selected' : ''}>R$</option>
+                  <option value="percent" ${it.discountType === 'percent' ? 'selected' : ''}>%</option>
+                </select>
+                <input type="number" step="0.01" min="0" value="${it.discountValue || 0}"
+                  oninput="updateItemField(${idx}, 'discountValue', parseFloat(this.value) || 0)"
+                  class="w-full px-1.5 py-1.5 text-xs bg-white rounded-r-lg border border-slate-200" />
+              </div>
+            </div>
+          </div>
+          <div class="flex justify-end text-xs">
+            <span class="text-slate-500 mr-1.5">Total do item:</span>
+            <span id="item-total-${idx}" class="font-bold text-slate-900">${formatBRL(calc.total)}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function updateQuoteField(field, val) {
+      editorQuote[field] = val;
+      refreshLivePreview();
+      scheduleQuoteAutosave();
+    }
+
+    function updateClientField(field, val) {
+      if (!editorQuote.client) editorQuote.client = {};
+      editorQuote.client[field] = val;
+      if (field === 'name' && editorQuote.client.id) {
+        const matched = state.clients.find(c => c.id === editorQuote.client.id);
+        if (matched && matched.name !== val) {
+          // Keeps snapshot updated; client_id still links to original client record
+        }
+      }
+      refreshLivePreview();
+      scheduleQuoteAutosave();
+    }
+
+    function selectExistingClient(clientId) {
+      const cli = state.clients.find(c => c.id === clientId);
+      if (!cli) return;
+      editorQuote.client = { ...cli };
+      scheduleQuoteAutosave();
+      renderEditor(document.getElementById('main-content'));
+    }
+
+    function updateItemField(idx, field, val) {
+      editorQuote.items[idx][field] = val;
+      const calc = calcItemValues(editorQuote.items[idx]);
+      const totalEl = document.getElementById(`item-total-${idx}`);
+      if (totalEl) totalEl.textContent = formatBRL(calc.total);
+      refreshLivePreview();
+      scheduleQuoteAutosave();
+    }
+
+    function addBlankItem() {
+      editorQuote.items.push({
+        id: uid('it'), name: '', description: '', requestDate: '', qty: 1, unit: 'un', unitPrice: 0, discountType: 'fixed', discountValue: 0
+      });
+      refreshItemsList();
+      refreshLivePreview();
+      scheduleQuoteAutosave();
+    }
+
+    function addProductFromCatalog(prodId) {
+      const p = state.products.find(x => x.id === prodId);
+      if (!p) return;
+      editorQuote.items.push({
+        id: uid('it'), name: p.name, description: p.description, requestDate: '', qty: 1, unit: p.unit || 'un', unitPrice: p.price || 0, discountType: 'fixed', discountValue: 0
+      });
+      refreshItemsList();
+      refreshLivePreview();
+      scheduleQuoteAutosave();
+      showToast(`"${p.name}" adicionado ao orçamento.`);
+    }
+
+    function removeItem(idx) {
+      if (editorQuote.items.length <= 1) {
+        showToast('O orçamento precisa ter pelo menos 1 item.', 'error');
+        return;
+      }
+      editorQuote.items.splice(idx, 1);
+      refreshItemsList();
+      refreshLivePreview();
+      scheduleQuoteAutosave();
+    }
+
+    function refreshItemsList() {
+      const list = document.getElementById('editor-items-list');
+      if (list) {
+        list.innerHTML = editorQuote.items.map((it, idx) => renderItemFormCard(it, idx)).join('');
+        lucide.createIcons();
+      }
+    }
+
+    function refreshLivePreview() {
+      const box = document.getElementById('live-preview-container');
+      if (box) {
+        box.innerHTML = renderDocumentHTML(editorQuote, state.company);
+      }
+    }
+
+    async function persistQuoteToSupabase({ silent = false } = {}) {
+      if (!sb || !currentUser || !editorQuote) return false;
+      if (!editorQuote.client?.name?.trim()) {
+        if (!silent) showToast('Informe o nome do cliente antes de salvar.', 'error');
+        return false;
+      }
+
+      const btn = document.getElementById('save-quote-btn');
+      if (!silent && btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Salvando...`;
+        lucide.createIcons();
+      }
+      setSyncBadge('saving', 'Salvando...');
+
+      try {
+        const payload = mapQuoteToDb(editorQuote);
+        let savedRow = null;
+
+        if (!editorQuote._isNew && isValidUUID(editorQuote.id)) {
+          const { data, error } = await sb
+            .from('quotes')
+            .update(payload)
+            .eq('id', editorQuote.id)
+            .select()
+            .single();
+          if (error) throw error;
+          savedRow = data;
+        } else {
+          const { data, error } = await sb
+            .from('quotes')
+            .insert(payload)
+            .select()
+            .single();
+          if (error) throw error;
+          savedRow = data;
+        }
+
+        const mapped = mapQuoteFromDb(savedRow);
+        editorQuote.id = mapped.id;
+        editorQuote._isNew = false;
+        editorQuote.updatedAt = mapped.updatedAt;
+        editorQuote.createdAt = mapped.createdAt;
+
+        const existingIdx = state.quotes.findIndex(q => q.id === mapped.id);
+        if (existingIdx >= 0) state.quotes[existingIdx] = mapped;
+        else state.quotes.unshift(mapped);
+        state.nextQuoteNumber = computeNextQuoteNumber();
+
+        updateSidebarMeta();
+        document.getElementById('page-title').textContent = `Editar Orçamento #${editorQuote.number}`;
+        setAutosaveStatus('saved', 'Salvo no Supabase');
+        setSyncBadge('synced', 'Sincronizado');
+        if (!silent) showToast(`Orçamento #${editorQuote.number} salvo no Supabase!`);
+        return true;
+      } catch (err) {
+        console.error('Erro ao salvar orçamento:', err);
+        setAutosaveStatus('error', 'Erro ao salvar no Supabase');
+        setSyncBadge('error', 'Erro ao salvar');
+        if (!silent) showToast('Erro ao salvar orçamento: ' + (err.message || err), 'error');
+        return false;
+      } finally {
+        if (!silent && btn) {
+          btn.disabled = false;
+          btn.innerHTML = `<i data-lucide="save" class="w-3.5 h-3.5"></i> Salvar Orçamento`;
+          lucide.createIcons();
+        }
+      }
+    }
+
+    async function saveCurrentQuote() {
+      if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+      await persistQuoteToSupabase({ silent: false });
+    }
+
+    /*************************************************************************
+     * 6. RENDERIZAÇÃO DOS 3 MODELOS DE DOCUMENTO A4
+     *************************************************************************/
+    function renderDocumentHTML(q, company) {
+      const brand = company.brandColor || '#2563EB';
+      const totals = calcQuoteTotals(q);
+      const logoHTML = company.logo
+        ? `<img src="${company.logo}" alt="Logo" style="max-height: 60px; max-width: 180px; object-fit: contain;" />`
+        : `<div style="font-size: 20px; font-weight: 800; color: ${q.template === 'moderno' ? '#FFFFFF' : brand}; letter-spacing: -0.5px;">${escapeHtml(company.tradeName || company.name || 'ORÇAPRO')}</div>`;
+
+      const itemsRows = (q.items || []).map((it, idx) => {
+        const calc = calcItemValues(it);
+        return `
+          <tr style="border-bottom: 1px solid #E2E8F0; background: ${idx % 2 === 1 ? '#F8FAFC' : '#FFFFFF'};">
+            <td style="padding: 10px 12px; vertical-align: top;">
+              <div style="font-weight: 600; color: #0F172A; font-size: 12px;">${escapeHtml(it.name || 'Item sem nome')}</div>
+              ${it.description ? `<div style="font-size: 10.5px; color: #64748B; margin-top: 2px; line-height: 1.35;">${escapeHtml(it.description)}</div>` : ''}
+              ${it.requestDate ? `<div style="font-size: 10px; color: ${brand}; font-weight: 600; margin-top: 3px;">Data de solicitação: ${formatDateBR(it.requestDate)}</div>` : ''}
+            </td>
+            <td style="padding: 10px 8px; text-align: center; font-size: 11.5px; color: #334155; vertical-align: top; white-space: nowrap;">${it.qty} ${escapeHtml(it.unit)}</td>
+            <td style="padding: 10px 8px; text-align: right; font-size: 11.5px; color: #334155; vertical-align: top; white-space: nowrap;">${formatBRL(it.unitPrice)}</td>
+            <td style="padding: 10px 8px; text-align: right; font-size: 11px; color: #E11D48; vertical-align: top; white-space: nowrap;">${calc.discount > 0 ? '-' + formatBRL(calc.discount) : '-'}</td>
+            <td style="padding: 10px 12px; text-align: right; font-weight: 700; font-size: 12px; color: #0F172A; vertical-align: top; white-space: nowrap;">${formatBRL(calc.total)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      let headerHTML = '';
+      if (q.template === 'classico') {
+        headerHTML = `
+          <div style="padding: 32px 36px 20px 36px; border-bottom: 2px solid ${brand}; display: flex; justify-content: space-between; align-items: flex-start; gap: 20px;">
+            <div>
+              ${logoHTML}
+              <div style="font-size: 11px; color: #475569; margin-top: 10px; line-height: 1.5;">
+                <strong style="color:#0F172A;">${escapeHtml(company.name)}</strong><br/>
+                ${company.document ? `CPF/CNPJ: ${escapeHtml(company.document)}<br/>` : ''}
+                ${company.address ? `${escapeHtml(company.address)}<br/>` : ''}
+                ${company.phone || company.whatsapp ? `Tel: ${escapeHtml(company.phone || company.whatsapp)}` : ''}
+                ${company.email ? ` | ${escapeHtml(company.email)}` : ''}
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <div style="font-size: 26px; font-weight: 800; color: ${brand}; letter-spacing: 1px;">ORÇAMENTO</div>
+              <div style="font-size: 14px; font-weight: 700; color: #0F172A; margin-top: 4px;">Nº ${escapeHtml(q.number)}</div>
+              <div style="font-size: 11px; color: #64748B; margin-top: 6px; line-height: 1.5;">
+                Emissão: <strong>${formatDateBR(q.issueDate)}</strong><br/>
+                Validade: <strong>${formatDateBR(q.validUntil)}</strong>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (q.template === 'executivo') {
+        headerHTML = `
+          <div style="display: flex; border-bottom: 1px solid #E2E8F0;">
+            <div style="width: 12px; background: ${brand};"></div>
+            <div style="flex: 1; padding: 30px 34px 22px 26px; display: flex; justify-content: space-between; align-items: center; gap: 20px; background: #F8FAFC;">
+              <div>
+                ${logoHTML}
+                <div style="font-size: 11px; color: #475569; margin-top: 8px; line-height: 1.45;">
+                  <strong style="color:#0F172A;">${escapeHtml(company.name)}</strong><br/>
+                  ${escapeHtml(company.document || '')} ${company.email ? `• ${escapeHtml(company.email)}` : ''}
+                </div>
+              </div>
+              <div style="text-align: right; background: white; padding: 12px 18px; border-radius: 10px; border: 1px solid #E2E8F0;">
+                <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: ${brand};">Proposta Comercial</div>
+                <div style="font-size: 22px; font-weight: 800; color: #0F172A;">ORÇAMENTO #${escapeHtml(q.number)}</div>
+                <div style="font-size: 10.5px; color: #64748B; margin-top: 2px;">${formatDateBR(q.issueDate)} até ${formatDateBR(q.validUntil)}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        // MODERNO
+        headerHTML = `
+          <div style="background: ${brand}; color: white; padding: 28px 36px; display: flex; justify-content: space-between; align-items: center; gap: 20px;">
+            <div>
+              ${company.logo ? `<div style="background: white; padding: 6px 10px; border-radius: 8px; display: inline-block;">${logoHTML}</div>` : logoHTML}
+              <div style="font-size: 11px; opacity: 0.92; margin-top: 10px; line-height: 1.45;">
+                <strong>${escapeHtml(company.name)}</strong><br/>
+                ${escapeHtml(company.document || '')} ${company.phone ? `• ${escapeHtml(company.phone)}` : ''}<br/>
+                ${escapeHtml(company.email || '')}
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <div style="font-size: 28px; font-weight: 800; letter-spacing: 1px; line-height: 1;">ORÇAMENTO</div>
+              <div style="display: inline-block; margin-top: 8px; background: rgba(255,255,255,0.2); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 700;">#${escapeHtml(q.number)}</div>
+              <div style="font-size: 11px; opacity: 0.92; margin-top: 8px;">
+                Emissão: <strong>${formatDateBR(q.issueDate)}</strong> &nbsp;|&nbsp; Validade: <strong>${formatDateBR(q.validUntil)}</strong>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="a4-paper" style="font-family: 'Inter', sans-serif; color: #0F172A; display: flex; flex-direction: column; justify-content: space-between; width: 210mm; min-height: 296mm; background: white;">
+          <div>
+            ${headerHTML}
+
+            <div style="padding: 24px 36px;">
+              <!-- Cliente + Condições -->
+              <div style="display: grid; grid-template-columns: 1.3fr 1fr; gap: 18px; margin-bottom: 22px;">
+                <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 14px 16px;">
+                  <div style="font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: ${brand}; margin-bottom: 6px;">Dados do Cliente</div>
+                  <div style="font-size: 13px; font-weight: 700; color: #0F172A;">${escapeHtml(q.client?.name || 'Nome do Cliente')}</div>
+                  <div style="font-size: 11px; color: #475569; margin-top: 4px; line-height: 1.5;">
+                    ${q.client?.document ? `CPF/CNPJ: ${escapeHtml(q.client.document)}<br/>` : ''}
+                    ${q.client?.phone ? `Tel: ${escapeHtml(q.client.phone)}` : ''} ${q.client?.email ? `• ${escapeHtml(q.client.email)}` : ''}<br/>
+                    ${q.client?.address ? `${escapeHtml(q.client.address)}` : ''}
+                  </div>
+                </div>
+                <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 14px 16px;">
+                  <div style="font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: ${brand}; margin-bottom: 6px;">Condições</div>
+                  <div style="font-size: 11px; color: #475569; line-height: 1.6;">
+                    <strong>Prazo:</strong> ${escapeHtml(q.executionTime || 'A combinar')}<br/>
+                    <strong>Pagamento:</strong> ${escapeHtml(q.paymentTerms || 'A combinar')}<br/>
+                    <strong>Status:</strong> ${escapeHtml(q.status || 'Rascunho')}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Tabela de Itens -->
+              <table style="width: 100%; border-collapse: collapse; border: 1px solid #E2E8F0; border-radius: 8px; overflow: hidden;">
+                <thead>
+                  <tr style="background: ${q.template === 'classico' ? '#F1F5F9' : brand}; color: ${q.template === 'classico' ? '#0F172A' : '#FFFFFF'}; font-size: 10px; text-transform: uppercase; letter-spacing: 0.6px;">
+                    <th style="padding: 10px 12px; text-align: left;">Produto / Serviço</th>
+                    <th style="padding: 10px 8px; text-align: center;">Qtd</th>
+                    <th style="padding: 10px 8px; text-align: right;">Unitário</th>
+                    <th style="padding: 10px 8px; text-align: right;">Desconto</th>
+                    <th style="padding: 10px 12px; text-align: right;">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${itemsRows}
+                </tbody>
+              </table>
+
+              <!-- Resumo Financeiro -->
+              <div style="display: flex; justify-content: flex-end; margin-top: 20px;">
+                <div style="width: 280px; border: 1px solid #E2E8F0; border-radius: 10px; overflow: hidden;">
+                  <div style="padding: 12px 16px; background: #FFFFFF; font-size: 11.5px; color: #475569; display: flex; flex-direction: column; gap: 6px;">
+                    <div style="display: flex; justify-content: space-between;"><span>Subtotal</span><strong style="color:#0F172A;">${formatBRL(totals.subtotal)}</strong></div>
+                    ${totals.itemsDiscount > 0 ? `<div style="display: flex; justify-content: space-between; color: #E11D48;"><span>Desc. nos itens</span><strong>-${formatBRL(totals.itemsDiscount)}</strong></div>` : ''}
+                    ${totals.generalDiscount > 0 ? `<div style="display: flex; justify-content: space-between; color: #E11D48;"><span>Desconto geral</span><strong>-${formatBRL(totals.generalDiscount)}</strong></div>` : ''}
+                    ${totals.additionalFees > 0 ? `<div style="display: flex; justify-content: space-between;"><span>Taxas adicionais</span><strong>+${formatBRL(totals.additionalFees)}</strong></div>` : ''}
+                    ${totals.shippingFee > 0 ? `<div style="display: flex; justify-content: space-between;"><span>Frete</span><strong>+${formatBRL(totals.shippingFee)}</strong></div>` : ''}
+                  </div>
+                  <div style="padding: 12px 16px; background: ${brand}; color: white; display: flex; justify-content: space-between; align-items: center;">
+                    <span style="font-size: 12px; font-weight: 700; text-transform: uppercase;">Valor Total</span>
+                    <span style="font-size: 17px; font-weight: 800;">${formatBRL(totals.grandTotal)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Observações -->
+              ${q.notes ? `
+                <div style="margin-top: 22px; padding: 12px 16px; border-left: 3px solid ${brand}; background: #F8FAFC; border-radius: 0 8px 8px 0;">
+                  <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: #475569; margin-bottom: 4px;">Observações</div>
+                  <div style="font-size: 11px; color: #334155; line-height: 1.5; white-space: pre-line;">${escapeHtml(q.notes)}</div>
+                </div>
+              ` : ''}
+
+              <!-- Assinaturas -->
+              ${q.includeSignature ? `
+                <div style="margin-top: 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding: 0 16px;">
+                  <div style="text-align: center;">
+                    <div style="border-top: 1px solid #94A3B8; padding-top: 6px; font-size: 11px; font-weight: 600; color: #334155;">${escapeHtml(company.tradeName || company.name)}</div>
+                    <div style="font-size: 10px; color: #64748B;">Responsável</div>
+                  </div>
+                  <div style="text-align: center;">
+                    <div style="border-top: 1px solid #94A3B8; padding-top: 6px; font-size: 11px; font-weight: 600; color: #334155;">${escapeHtml(q.client?.name || 'Cliente')}</div>
+                    <div style="font-size: 10px; color: #64748B;">De acordo (Assinatura do Cliente)</div>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+
+          <!-- Rodapé -->
+          <div style="padding: 14px 36px; border-top: 1px solid #E2E8F0; background: #F8FAFC; font-size: 10px; color: #64748B; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+            <div>
+              <strong style="color:#334155;">${escapeHtml(company.tradeName || company.name)}</strong>
+              ${company.address ? ` — ${escapeHtml(company.address)}` : ''}
+            </div>
+            <div style="text-align: right; white-space: nowrap;">
+              ${escapeHtml(company.whatsapp || company.phone || '')} ${company.socials ? `| ${escapeHtml(company.socials)}` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /*************************************************************************
+     * 7. EXPORTAÇÃO PDF, IMPRESSÃO E WHATSAPP
+     *************************************************************************/
+    function exportQuoteAsPDF(quote) {
+      showToast('Gerando PDF em formato A4...', 'info');
+      const clientSlug = (quote.client?.name || 'Cliente').replace(/[^a-zA-Z0-9À-ÿ]/g, '_').slice(0, 28);
+      const filename = `Orcamento_${quote.number}_${clientSlug}.pdf`;
+
+      const temp = document.createElement('div');
+      temp.innerHTML = renderDocumentHTML(quote, state.company);
+      const opt = {
+        margin: 0,
+        filename: filename,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true, logging: false },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+      };
+
+      html2pdf().set(opt).from(temp.firstElementChild).save().then(() => {
+        showToast(`PDF "${filename}" baixado com sucesso!`);
+      }).catch(err => {
+        console.error(err);
+        showToast('Erro ao gerar PDF. Tente a opção Imprimir.', 'error');
+      });
+    }
+
+    function exportCurrentQuotePDF() { exportQuoteAsPDF(editorQuote); }
+    function exportQuoteByIdPDF(id) {
+      const q = state.quotes.find(x => x.id === id);
+      if (q) exportQuoteAsPDF(q);
+    }
+    function exportModalQuotePDF() {
+      if (modalQuoteRef) exportQuoteAsPDF(modalQuoteRef);
+    }
+
+    function printQuoteObj(quote) {
+      const area = document.getElementById('print-area');
+      area.innerHTML = renderDocumentHTML(quote, state.company);
+      setTimeout(() => window.print(), 150);
+    }
+    function printCurrentQuote() { printQuoteObj(editorQuote); }
+    function printModalQuote() { if (modalQuoteRef) printQuoteObj(modalQuoteRef); }
+
+    function shareWhatsAppObj(quote) {
+      const total = formatBRL(calcQuoteTotals(quote).grandTotal);
+      const phoneRaw = (quote.client?.phone || '').replace(/\D/g, '');
+      const text = `Olá, *${quote.client?.name || 'Cliente'}*! Segue o resumo do seu orçamento:\n\n` +
+        `📄 *Orçamento Nº ${quote.number}*\n` +
+        `🏢 *${state.company.tradeName || state.company.name}*\n` +
+        `📅 Emissão: ${formatDateBR(quote.issueDate)}\n` +
+        `⏳ Validade: ${formatDateBR(quote.validUntil)}\n` +
+        `💰 *Valor Total: ${total}*\n` +
+        `💳 Pagamento: ${quote.paymentTerms || 'A combinar'}\n\n` +
+        `Qualquer dúvida, estou à disposição!`;
+      const url = phoneRaw ? `https://wa.me/55${phoneRaw}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
+      window.open(url, '_blank');
+    }
+    function shareCurrentQuoteWhatsApp() { shareWhatsAppObj(editorQuote); }
+    function shareModalQuoteWhatsApp() { if (modalQuoteRef) shareWhatsAppObj(modalQuoteRef); }
+
+    function openPreviewModal(id) {
+      const q = state.quotes.find(x => x.id === id);
+      if (!q) return;
+      modalQuoteRef = q;
+      document.getElementById('preview-modal-content').innerHTML = renderDocumentHTML(q, state.company);
+      const modal = document.getElementById('preview-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closePreviewModal() {
+      const modal = document.getElementById('preview-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      modalQuoteRef = null;
+    }
+
+    /*************************************************************************
+     * 8. MEUS ORÇAMENTOS (GERENCIAMENTO COMPLETO)
+     *************************************************************************/
+    let quotesFilter = { search: '', status: 'all', dateFrom: '', dateTo: '' };
+
+    function renderQuotesPage(container) {
+      const list = state.quotes.filter(q => {
+        const s = quotesFilter.search.toLowerCase().trim();
+        const matchSearch = !s || q.number.toLowerCase().includes(s) || (q.client?.name || '').toLowerCase().includes(s);
+        const matchStatus = quotesFilter.status === 'all' || q.status === quotesFilter.status;
+        const matchFrom = !quotesFilter.dateFrom || q.issueDate >= quotesFilter.dateFrom;
+        const matchTo = !quotesFilter.dateTo || q.issueDate <= quotesFilter.dateTo;
+        return matchSearch && matchStatus && matchFrom && matchTo;
+      }).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+      container.innerHTML = `
+        <div class="space-y-5 fade-in">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 flex-1">
+              <div class="relative flex-1 min-w-[200px] max-w-xs">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input type="text" placeholder="Buscar número ou cliente..." value="${escapeHtml(quotesFilter.search)}"
+                  oninput="quotesFilter.search=this.value; renderQuotesPage(document.getElementById('main-content'))"
+                  class="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+              </div>
+              <select onchange="quotesFilter.status=this.value; renderQuotesPage(document.getElementById('main-content'))"
+                class="px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white">
+                <option value="all" ${quotesFilter.status === 'all' ? 'selected' : ''}>Todos os status</option>
+                ${STATUS_LIST.map(s => `<option value="${s}" ${quotesFilter.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+              <input type="date" value="${quotesFilter.dateFrom}" onchange="quotesFilter.dateFrom=this.value; renderQuotesPage(document.getElementById('main-content'))"
+                class="px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white" title="De" />
+              <input type="date" value="${quotesFilter.dateTo}" onchange="quotesFilter.dateTo=this.value; renderQuotesPage(document.getElementById('main-content'))"
+                class="px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white" title="Até" />
+            </div>
+            <button onclick="startNewQuote()" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-brand text-white text-sm font-semibold shadow-sm">
+              <i data-lucide="plus" class="w-4 h-4"></i> Novo orçamento
+            </button>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+              ${list.length === 0 ? `
+                <div class="p-12 text-center">
+                  <i data-lucide="inbox" class="w-10 h-10 text-slate-300 mx-auto mb-3"></i>
+                  <p class="text-sm font-semibold text-slate-700">Nenhum orçamento encontrado</p>
+                  <p class="text-xs text-slate-400 mt-1">Crie seu primeiro orçamento clicando no botão acima.</p>
+                </div>
+              ` : `
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-slate-50 border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th class="py-3 px-5">Nº</th>
+                      <th class="py-3 px-4">Cliente</th>
+                      <th class="py-3 px-4">Emissão / Validade</th>
+                      <th class="py-3 px-4">Status (Alterar)</th>
+                      <th class="py-3 px-4 text-right">Valor Total</th>
+                      <th class="py-3 px-5 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 text-sm">
+                    ${list.map(q => {
+                      const total = calcQuoteTotals(q).grandTotal;
+                      return `
+                        <tr class="hover:bg-slate-50/70">
+                          <td class="py-3.5 px-5 font-bold text-slate-900">#${escapeHtml(q.number)}</td>
+                          <td class="py-3.5 px-4">
+                            <p class="font-semibold text-slate-800">${escapeHtml(q.client?.name || 'Sem cliente')}</p>
+                            <p class="text-xs text-slate-400">${escapeHtml(q.client?.phone || q.client?.email || '')}</p>
+                          </td>
+                          <td class="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
+                            ${formatDateBR(q.issueDate)}<br/>
+                            <span class="text-slate-400">Válido: ${formatDateBR(q.validUntil)}</span>
+                          </td>
+                          <td class="py-3.5 px-4 whitespace-nowrap">
+                            <select onchange="changeQuoteStatus('${q.id}', this.value)"
+                              class="text-xs font-semibold px-2.5 py-1 rounded-full border cursor-pointer focus:outline-none ${STATUS_STYLES[q.status] || ''}">
+                              ${STATUS_LIST.map(s => `<option value="${s}" ${q.status === s ? 'selected' : ''} class="bg-white text-slate-800">${s}</option>`).join('')}
+                            </select>
+                          </td>
+                          <td class="py-3.5 px-4 text-right font-bold text-slate-900 whitespace-nowrap">${formatBRL(total)}</td>
+                          <td class="py-3.5 px-5 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1">
+                              <button onclick="openPreviewModal('${q.id}')" title="Visualizar" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand"><i data-lucide="eye" class="w-4 h-4"></i></button>
+                              <button onclick="editQuote('${q.id}')" title="Editar" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                              <button onclick="duplicateQuote('${q.id}')" title="Duplicar" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                              <button onclick="exportQuoteByIdPDF('${q.id}')" title="PDF" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand"><i data-lucide="download" class="w-4 h-4"></i></button>
+                              <button onclick="confirmDeleteQuote('${q.id}')" title="Excluir" class="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              `}
+            </div>
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    async function changeQuoteStatus(id, newStatus) {
+      const q = state.quotes.find(x => x.id === id);
+      if (!q || !sb) return;
+      const oldStatus = q.status;
+      q.status = newStatus;
+      setSyncBadge('saving', 'Atualizando status...');
+      try {
+        const { error } = await sb
+          .from('quotes')
+          .update({ status: newStatus, updated_at: new Date().toISOString() })
+          .eq('id', id);
+        if (error) throw error;
+        setSyncBadge('synced', 'Sincronizado');
+        showToast(`Status do orçamento #${q.number} alterado para "${newStatus}".`);
+      } catch (err) {
+        q.status = oldStatus;
+        setSyncBadge('error', 'Erro ao atualizar');
+        showToast('Erro ao atualizar status: ' + (err.message || err), 'error');
+      }
+      renderQuotesPage(document.getElementById('main-content'));
+    }
+
+    async function duplicateQuote(id) {
+      const q = state.quotes.find(x => x.id === id);
+      if (!q || !sb) return;
+      const copy = JSON.parse(JSON.stringify(q));
+      copy.number = String(computeNextQuoteNumber()).padStart(4, '0');
+      copy.status = 'Rascunho';
+      copy.issueDate = todayISO();
+      copy.validUntil = addDaysISO(15);
+
+      setSyncBadge('saving', 'Duplicando...');
+      try {
+        const payload = mapQuoteToDb(copy);
+        const { data, error } = await sb.from('quotes').insert(payload).select().single();
+        if (error) throw error;
+        const saved = mapQuoteFromDb(data);
+        state.quotes.unshift(saved);
+        state.nextQuoteNumber = computeNextQuoteNumber();
+        updateSidebarMeta();
+        setSyncBadge('synced', 'Sincronizado');
+        showToast(`Orçamento duplicado como #${saved.number}!`);
+        if (currentRoute === 'quotes') renderQuotesPage(document.getElementById('main-content'));
+        else renderDashboard(document.getElementById('main-content'));
+      } catch (err) {
+        setSyncBadge('error', 'Erro ao duplicar');
+        showToast('Erro ao duplicar orçamento: ' + (err.message || err), 'error');
+      }
+    }
+
+    function confirmDeleteQuote(id) {
+      const q = state.quotes.find(x => x.id === id);
+      if (!q) return;
+      openConfirmModal(
+        `Excluir Orçamento #${q.number}`,
+        `Deseja realmente excluir o orçamento de "${q.client?.name || 'Sem cliente'}"?`,
+        async () => {
+          setSyncBadge('saving', 'Excluindo...');
+          try {
+            const { error } = await sb.from('quotes').delete().eq('id', id);
+            if (error) throw error;
+            state.quotes = state.quotes.filter(x => x.id !== id);
+            state.nextQuoteNumber = computeNextQuoteNumber();
+            updateSidebarMeta();
+            setSyncBadge('synced', 'Sincronizado');
+            showToast(`Orçamento #${q.number} excluído.`);
+            renderQuotesPage(document.getElementById('main-content'));
+          } catch (err) {
+            setSyncBadge('error', 'Erro ao excluir');
+            showToast('Erro ao excluir orçamento: ' + (err.message || err), 'error');
+          }
+        }
+      );
+    }
+
+    /*************************************************************************
+     * 9. CLIENTES (CRUD)
+     *************************************************************************/
+    let clientSearch = '';
+
+    function renderClientsPage(container) {
+      const filtered = state.clients.filter(c => {
+        const s = clientSearch.toLowerCase().trim();
+        return !s || c.name.toLowerCase().includes(s) || (c.document || '').includes(s) || (c.email || '').toLowerCase().includes(s);
+      });
+
+      container.innerHTML = `
+        <div class="space-y-5 fade-in">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="relative flex-1 max-w-sm">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input type="text" placeholder="Pesquisar clientes..." value="${escapeHtml(clientSearch)}"
+                oninput="clientSearch=this.value; renderClientsPage(document.getElementById('main-content'))"
+                class="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+            </div>
+            <button onclick="openClientModal()" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-brand text-white text-sm font-semibold shadow-sm">
+              <i data-lucide="user-plus" class="w-4 h-4"></i> Novo cliente
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            ${filtered.length === 0 ? `
+              <div class="md:col-span-2 xl:col-span-3 bg-white rounded-2xl border border-slate-200 p-12 text-center">
+                <i data-lucide="users" class="w-10 h-10 text-slate-300 mx-auto mb-3"></i>
+                <p class="text-sm font-semibold text-slate-700">Nenhum cliente encontrado</p>
+                <p class="text-xs text-slate-400 mt-1">Cadastre clientes para preencher orçamentos em segundos.</p>
+              </div>
+            ` : filtered.map(c => `
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4">
+                <div>
+                  <div class="flex items-start justify-between gap-2">
+                    <h3 class="font-bold text-slate-900 text-sm">${escapeHtml(c.name)}</h3>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button onclick="openClientModal('${c.id}')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                      <button onclick="deleteClient('${c.id}')" class="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                  </div>
+                  <div class="mt-2.5 space-y-1 text-xs text-slate-600">
+                    ${c.document ? `<p class="flex items-center gap-2"><i data-lucide="credit-card" class="w-3.5 h-3.5 text-slate-400"></i> ${escapeHtml(c.document)}</p>` : ''}
+                    ${c.phone ? `<p class="flex items-center gap-2"><i data-lucide="phone" class="w-3.5 h-3.5 text-slate-400"></i> ${escapeHtml(c.phone)}</p>` : ''}
+                    ${c.email ? `<p class="flex items-center gap-2"><i data-lucide="mail" class="w-3.5 h-3.5 text-slate-400"></i> ${escapeHtml(c.email)}</p>` : ''}
+                    ${c.address ? `<p class="flex items-start gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0"></i> <span>${escapeHtml(c.address)}</span></p>` : ''}
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    function openClientModal(id = null) {
+      const cli = id ? state.clients.find(c => c.id === id) : { name: '', document: '', phone: '', email: '', address: '' };
+      const box = document.getElementById('entity-modal-box');
+      box.innerHTML = `
+        <h3 class="text-lg font-bold text-slate-900 mb-4">${id ? 'Editar Cliente' : 'Novo Cliente'}</h3>
+        <form onsubmit="saveClientForm(event, '${id || ''}')" class="space-y-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Nome / Razão Social *</label>
+            <input name="name" required value="${escapeHtml(cli.name)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">CPF / CNPJ</label>
+              <input name="document" value="${escapeHtml(cli.document)}" oninput="this.value=maskDocument(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Telefone / WhatsApp</label>
+              <input name="phone" value="${escapeHtml(cli.phone)}" oninput="this.value=maskPhone(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">E-mail</label>
+            <input name="email" type="email" value="${escapeHtml(cli.email)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Endereço</label>
+            <input name="address" value="${escapeHtml(cli.address)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+          </div>
+          <div class="flex justify-end gap-2 pt-3">
+            <button type="button" onclick="closeEntityModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100">Cancelar</button>
+            <button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-brand text-white">Salvar Cliente</button>
+          </div>
+        </form>
+      `;
+      const m = document.getElementById('entity-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    async function saveClientForm(e, id) {
+      e.preventDefault();
+      if (!sb || !currentUser) return;
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Salvando...'; }
+      setSyncBadge('saving', 'Salvando cliente...');
+
+      const fd = new FormData(e.target);
+      const payload = {
+        user_id: currentUser.id,
+        name: fd.get('name').trim(),
+        tax_id: fd.get('document').trim(),
+        phone: fd.get('phone').trim(),
+        email: fd.get('email').trim(),
+        address: fd.get('address').trim()
+      };
+
+      try {
+        if (id && isValidUUID(id)) {
+          const { data, error } = await sb.from('clients').update(payload).eq('id', id).select().single();
+          if (error) throw error;
+          const mapped = mapClientFromDb(data);
+          const idx = state.clients.findIndex(c => c.id === id);
+          if (idx >= 0) state.clients[idx] = mapped;
+        } else {
+          const { data, error } = await sb.from('clients').insert(payload).select().single();
+          if (error) throw error;
+          state.clients.unshift(mapClientFromDb(data));
+        }
+        setSyncBadge('synced', 'Sincronizado');
+        closeEntityModal();
+        showToast(id ? 'Cliente atualizado!' : 'Cliente cadastrado!');
+        renderClientsPage(document.getElementById('main-content'));
+      } catch (err) {
+        setSyncBadge('error', 'Erro ao salvar');
+        showToast('Erro ao salvar cliente: ' + (err.message || err), 'error');
+      } finally {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Salvar Cliente'; }
+      }
+    }
+
+    function deleteClient(id) {
+      const c = state.clients.find(x => x.id === id);
+      if (!c) return;
+      openConfirmModal('Excluir Cliente', `Deseja excluir "${c.name}" da sua lista?`, async () => {
+        setSyncBadge('saving', 'Excluindo...');
+        try {
+          const { error } = await sb.from('clients').delete().eq('id', id);
+          if (error) throw error;
+          state.clients = state.clients.filter(x => x.id !== id);
+          setSyncBadge('synced', 'Sincronizado');
+          showToast('Cliente excluído.');
+          renderClientsPage(document.getElementById('main-content'));
+        } catch (err) {
+          setSyncBadge('error', 'Erro ao excluir');
+          showToast('Erro ao excluir cliente: ' + (err.message || err), 'error');
+        }
+      });
+    }
+
+    /*************************************************************************
+     * 10. PRODUTOS E SERVIÇOS (CRUD)
+     *************************************************************************/
+    let productSearch = '';
+
+    function renderProductsPage(container) {
+      const filtered = state.products.filter(p => {
+        const s = productSearch.toLowerCase().trim();
+        return !s || p.name.toLowerCase().includes(s) || (p.description || '').toLowerCase().includes(s);
+      });
+
+      container.innerHTML = `
+        <div class="space-y-5 fade-in">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="relative flex-1 max-w-sm">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input type="text" placeholder="Pesquisar produtos ou serviços..." value="${escapeHtml(productSearch)}"
+                oninput="productSearch=this.value; renderProductsPage(document.getElementById('main-content'))"
+                class="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+            </div>
+            <button onclick="openProductModal()" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-brand text-white text-sm font-semibold shadow-sm">
+              <i data-lucide="plus" class="w-4 h-4"></i> Novo item
+            </button>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+              ${filtered.length === 0 ? `
+                <div class="p-12 text-center">
+                  <i data-lucide="package" class="w-10 h-10 text-slate-300 mx-auto mb-3"></i>
+                  <p class="text-sm font-semibold text-slate-700">Nenhum produto ou serviço encontrado</p>
+                </div>
+              ` : `
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-slate-50 border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th class="py-3 px-5">Produto / Serviço</th>
+                      <th class="py-3 px-4">Unidade</th>
+                      <th class="py-3 px-4 text-right">Valor Unitário</th>
+                      <th class="py-3 px-5 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 text-sm">
+                    ${filtered.map(p => `
+                      <tr class="hover:bg-slate-50/70">
+                        <td class="py-3.5 px-5">
+                          <p class="font-semibold text-slate-900">${escapeHtml(p.name)}</p>
+                          <p class="text-xs text-slate-500 mt-0.5 line-clamp-1">${escapeHtml(p.description || '')}</p>
+                        </td>
+                        <td class="py-3.5 px-4 text-xs text-slate-600">${escapeHtml(p.unit)}</td>
+                        <td class="py-3.5 px-4 text-right font-bold text-slate-900 whitespace-nowrap">${formatBRL(p.price)}</td>
+                        <td class="py-3.5 px-5 text-right whitespace-nowrap">
+                          <button onclick="openProductModal('${p.id}')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-brand"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                          <button onclick="deleteProduct('${p.id}')" class="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                        </td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              `}
+            </div>
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    function openProductModal(id = null) {
+      const p = id ? state.products.find(x => x.id === id) : { name: '', description: '', unit: 'un', price: 0 };
+      const box = document.getElementById('entity-modal-box');
+      box.innerHTML = `
+        <h3 class="text-lg font-bold text-slate-900 mb-4">${id ? 'Editar Item' : 'Novo Produto / Serviço'}</h3>
+        <form onsubmit="saveProductForm(event, '${id || ''}')" class="space-y-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Nome *</label>
+            <input name="name" required value="${escapeHtml(p.name)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Descrição detalhada</label>
+            <textarea name="description" rows="3" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand">${escapeHtml(p.description)}</textarea>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Unidade</label>
+              <select name="unit" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white">
+                ${UNIT_LIST.map(u => `<option value="${u}" ${p.unit === u ? 'selected' : ''}>${u}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Valor Unitário (R$)</label>
+              <input name="price" type="number" step="0.01" min="0" required value="${p.price}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+            </div>
+          </div>
+          <div class="flex justify-end gap-2 pt-3">
+            <button type="button" onclick="closeEntityModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100">Cancelar</button>
+            <button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-brand text-white">Salvar Item</button>
+          </div>
+        </form>
+      `;
+      const m = document.getElementById('entity-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    async function saveProductForm(e, id) {
+      e.preventDefault();
+      if (!sb || !currentUser) return;
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Salvando...'; }
+      setSyncBadge('saving', 'Salvando item...');
+
+      const fd = new FormData(e.target);
+      const payload = {
+        user_id: currentUser.id,
+        name: fd.get('name').trim(),
+        description: fd.get('description').trim(),
+        unit: fd.get('unit'),
+        unit_price: parseFloat(fd.get('price')) || 0
+      };
+
+      try {
+        if (id && isValidUUID(id)) {
+          const { data, error } = await sb.from('catalog_items').update(payload).eq('id', id).select().single();
+          if (error) throw error;
+          const mapped = mapCatalogFromDb(data);
+          const idx = state.products.findIndex(x => x.id === id);
+          if (idx >= 0) state.products[idx] = mapped;
+        } else {
+          const { data, error } = await sb.from('catalog_items').insert(payload).select().single();
+          if (error) throw error;
+          state.products.unshift(mapCatalogFromDb(data));
+        }
+        setSyncBadge('synced', 'Sincronizado');
+        closeEntityModal();
+        showToast(id ? 'Item atualizado!' : 'Item cadastrado!');
+        renderProductsPage(document.getElementById('main-content'));
+      } catch (err) {
+        setSyncBadge('error', 'Erro ao salvar');
+        showToast('Erro ao salvar item: ' + (err.message || err), 'error');
+      } finally {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Salvar Item'; }
+      }
+    }
+
+    function deleteProduct(id) {
+      const p = state.products.find(x => x.id === id);
+      if (!p) return;
+      openConfirmModal('Excluir Item', `Deseja excluir "${p.name}" do catálogo?`, async () => {
+        setSyncBadge('saving', 'Excluindo...');
+        try {
+          const { error } = await sb.from('catalog_items').delete().eq('id', id);
+          if (error) throw error;
+          state.products = state.products.filter(x => x.id !== id);
+          setSyncBadge('synced', 'Sincronizado');
+          showToast('Item excluído.');
+          renderProductsPage(document.getElementById('main-content'));
+        } catch (err) {
+          setSyncBadge('error', 'Erro ao excluir');
+          showToast('Erro ao excluir item: ' + (err.message || err), 'error');
+        }
+      });
+    }
+
+    function closeEntityModal() {
+      const m = document.getElementById('entity-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    /*************************************************************************
+     * 11. CONFIGURAÇÕES DA EMPRESA E IDENTIDADE VISUAL
+     *************************************************************************/
+    function getLegacyLocalData() {
+      try {
+        const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        const hasClients = Array.isArray(parsed.clients) && parsed.clients.length > 0;
+        const hasProducts = Array.isArray(parsed.products) && parsed.products.length > 0;
+        const hasQuotes = Array.isArray(parsed.quotes) && parsed.quotes.length > 0;
+        const hasCompany = parsed.company && (parsed.company.name || parsed.company.tradeName);
+        if (hasClients || hasProducts || hasQuotes || hasCompany) return parsed;
+      } catch (e) {}
+      return null;
+    }
+
+    function renderSettingsPage(container) {
+      const c = state.company;
+      const legacy = getLegacyLocalData();
+      container.innerHTML = `
+        <div class="max-w-4xl space-y-6 fade-in">
+          ${legacy ? `
+            <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="text-xs text-amber-800">
+                <p class="font-bold flex items-center gap-1.5"><i data-lucide="database-zap" class="w-4 h-4"></i> Dados antigos encontrados neste navegador</p>
+                <p class="mt-0.5">
+                  Detectamos ${(legacy.clients || []).length} cliente(s), ${(legacy.products || []).length} item(ns) e ${(legacy.quotes || []).length} orçamento(s) no localStorage antigo.
+                </p>
+              </div>
+              <button onclick="migrateLegacyLocalStorage()" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 transition-colors">
+                Importar para o Supabase
+              </button>
+            </div>
+          ` : ''}
+          <!-- Identidade Visual & Logo -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-5">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Identidade Visual</h2>
+              <p class="text-xs text-slate-500">Sua logomarca é enviada ao bucket <code class="bg-slate-100 px-1 rounded">logos</code> e a cor é salva no Supabase.</p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 items-start">
+              <!-- Upload da Logo -->
+              <div class="space-y-3">
+                <label class="block text-xs font-semibold text-slate-700">Logomarca da Empresa</label>
+                <div class="flex items-center gap-4">
+                  <div id="settings-logo-preview" class="w-28 h-20 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden p-2">
+                    ${c.logo ? `<img src="${escapeHtml(c.logo)}" alt="Logo" class="max-w-full max-h-full object-contain" />` : `<i data-lucide="image" class="w-7 h-7 text-slate-300"></i>`}
+                  </div>
+                  <div class="flex flex-col gap-2">
+                    <label class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand text-white text-xs font-semibold">
+                      <i data-lucide="upload" class="w-3.5 h-3.5"></i> ${c.logo ? 'Substituir logo' : 'Enviar logo'}
+                      <input type="file" accept="image/png,image/jpeg,image/jpg,image/svg+xml,image/webp" class="hidden" onchange="handleLogoUpload(event)" />
+                    </label>
+                    ${c.logo ? `<button onclick="removeLogo()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 text-xs font-medium"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Remover logo</button>` : ''}
+                    <span class="text-[10px] text-slate-400">PNG, JPG, WEBP ou SVG (máx. 2 MB)</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Cor Principal -->
+              <div class="space-y-3">
+                <label class="block text-xs font-semibold text-slate-700">Cor Principal da Marca</label>
+                <div id="brand-color-presets" class="flex flex-wrap items-center gap-2">
+                  ${COLOR_PRESETS.map(hex => `
+                    <button type="button" data-hex="${hex}" onclick="setBrandColor('${hex}')" class="w-8 h-8 rounded-full border-2 transition-transform hover:scale-110 ${(c.brandColor || '').toUpperCase() === hex.toUpperCase() ? 'border-slate-900 scale-110' : 'border-transparent'}" style="background-color: ${hex};" title="${hex}"></button>
+                  `).join('')}
+                  <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 cursor-pointer text-xs font-medium text-slate-600">
+                    <input type="color" id="brand-color-picker" value="${c.brandColor || '#2563EB'}" oninput="setBrandColor(this.value)" class="w-5 h-5 border-0 bg-transparent cursor-pointer" />
+                    <span>Personalizar</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dados da Empresa -->
+          <form onsubmit="saveCompanySettings(event)" class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
+            <h2 class="text-base font-bold text-slate-900">Dados da Empresa / Profissional</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Nome / Razão Social</label>
+                <input name="name" value="${escapeHtml(c.name)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Nome Fantasia</label>
+                <input name="tradeName" value="${escapeHtml(c.tradeName)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">CPF ou CNPJ</label>
+                <input name="document" value="${escapeHtml(c.document)}" oninput="this.value=maskDocument(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">E-mail</label>
+                <input name="email" type="email" value="${escapeHtml(c.email)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Telefone</label>
+                <input name="phone" value="${escapeHtml(c.phone)}" oninput="this.value=maskPhone(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">WhatsApp</label>
+                <input name="whatsapp" value="${escapeHtml(c.whatsapp)}" oninput="this.value=maskPhone(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-medium text-slate-600 mb-1">Endereço completo</label>
+                <input name="address" value="${escapeHtml(c.address)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-medium text-slate-600 mb-1">Redes sociais / Site</label>
+                <input name="socials" value="${escapeHtml(c.socials)}" placeholder="@suaempresa | www.suaempresa.com.br" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+              <button type="button" onclick="syncAllFromSupabase(true)" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Recarregar do Banco de Dados!
+              </button>
+              <button type="submit" id="save-settings-btn" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-sm">
+                <i data-lucide="save" class="w-4 h-4"></i> Salvar Configurações
+              </button>
+            </div>
+          </form>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    async function upsertCompanySettings() {
+      if (!sb || !currentUser) throw new Error('Usuário não autenticado.');
+      const payload = mapCompanyToDb(state.company);
+      const { data, error } = await sb
+        .from('company_settings')
+        .upsert(payload, { onConflict: 'user_id' })
+        .select()
+        .single();
+      if (error) throw error;
+      state.company = mapCompanyFromDb(data);
+      applyBrandColor(state.company.brandColor);
+      updateSidebarMeta();
+      return data;
+    }
+
+    async function handleLogoUpload(e) {
+      const file = e.target.files[0];
+      if (!file || !sb || !currentUser) return;
+      if (file.size > 2 * 1024 * 1024) {
+        showToast('A imagem deve ter no máximo 2 MB.', 'error');
+        return;
+      }
+
+      const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+      const filePath = `${currentUser.id}/logo-${Date.now()}.${ext}`;
+      const oldPath = extractLogoStoragePath(state.company.logo);
+
+      setSyncBadge('saving', 'Enviando logo...');
+      showToast('Enviando logomarca para o Banco de Dados...', 'info');
+
+      try {
+        const { error: uploadError } = await sb.storage
+          .from(LOGOS_BUCKET)
+          .upload(filePath, file, { upsert: true, contentType: file.type || 'image/png' });
+        if (uploadError) throw uploadError;
+
+        const { data: pubData } = sb.storage.from(LOGOS_BUCKET).getPublicUrl(filePath);
+        state.company.logo = pubData.publicUrl;
+        await upsertCompanySettings();
+
+        if (oldPath && oldPath !== filePath) {
+          await sb.storage.from(LOGOS_BUCKET).remove([oldPath]);
+        }
+
+        setSyncBadge('synced', 'Sincronizado');
+        showToast('Logomarca salva com sucesso!');
+        renderSettingsPage(document.getElementById('main-content'));
+      } catch (err) {
+        console.error('Erro upload logo:', err);
+        setSyncBadge('error', 'Erro no upload');
+        const msg = String(err.message || err);
+        if (msg.toLowerCase().includes('row-level security') || msg.toLowerCase().includes('policy')) {
+          showToast('Permissão negada no bucket "logos". Configure as policies de Storage no Supabase SQL Editor.', 'error');
+        } else {
+          showToast('Erro ao enviar logo: ' + msg, 'error');
+        }
+      } finally {
+        e.target.value = '';
+      }
+    }
+
+    async function removeLogo() {
+      if (!sb || !currentUser) return;
+      const oldPath = extractLogoStoragePath(state.company.logo);
+      setSyncBadge('saving', 'Removendo logo...');
+      try {
+        if (oldPath) {
+          await sb.storage.from(LOGOS_BUCKET).remove([oldPath]);
+        }
+        state.company.logo = '';
+        await upsertCompanySettings();
+        setSyncBadge('synced', 'Sincronizado');
+        showToast('Logomarca removida.');
+        renderSettingsPage(document.getElementById('main-content'));
+      } catch (err) {
+        setSyncBadge('error', 'Erro ao remover');
+        showToast('Erro ao remover logo: ' + (err.message || err), 'error');
+      }
+    }
+
+    function setBrandColor(hex) {
+      state.company.brandColor = hex;
+      applyBrandColor(hex);
+
+      document.querySelectorAll('#brand-color-presets button[data-hex]').forEach(btn => {
+        const match = btn.dataset.hex.toUpperCase() === hex.toUpperCase();
+        btn.classList.toggle('border-slate-900', match);
+        btn.classList.toggle('scale-110', match);
+        btn.classList.toggle('border-transparent', !match);
+      });
+      const picker = document.getElementById('brand-color-picker');
+      if (picker && picker.value.toUpperCase() !== hex.toUpperCase()) picker.value = hex;
+
+      setSyncBadge('saving', 'Salvando cor...');
+      if (brandColorTimer) clearTimeout(brandColorTimer);
+      brandColorTimer = setTimeout(async () => {
+        try {
+          await upsertCompanySettings();
+          setSyncBadge('synced', 'Sincronizado');
+        } catch (err) {
+          setSyncBadge('error', 'Erro ao salvar cor');
+          showToast('Erro ao salvar cor da marca: ' + (err.message || err), 'error');
+        }
+      }, 400);
+    }
+
+    async function saveCompanySettings(e) {
+      e.preventDefault();
+      const btn = document.getElementById('save-settings-btn');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Salvando...`;
+        lucide.createIcons();
+      }
+      setSyncBadge('saving', 'Salvando...');
+
+      const fd = new FormData(e.target);
+      state.company.name = fd.get('name').trim();
+      state.company.tradeName = fd.get('tradeName').trim();
+      state.company.document = fd.get('document').trim();
+      state.company.email = fd.get('email').trim();
+      state.company.phone = fd.get('phone').trim();
+      state.company.whatsapp = fd.get('whatsapp').trim();
+      state.company.address = fd.get('address').trim();
+      state.company.socials = fd.get('socials').trim();
+
+      try {
+        await upsertCompanySettings();
+        setSyncBadge('synced', 'Sincronizado');
+        showToast('Configurações da empresa salvas!');
+      } catch (err) {
+        setSyncBadge('error', 'Erro ao salvar');
+        showToast('Erro ao salvar configurações: ' + (err.message || err), 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = `<i data-lucide="save" class="w-4 h-4"></i> Salvar Configurações`;
+          lucide.createIcons();
+        }
+      }
+    }
+
+    function migrateLegacyLocalStorage() {
+      const legacy = getLegacyLocalData();
+      if (!legacy) return;
+      openConfirmModal(
+        'Importar dados do localStorage',
+        `Isso enviará os dados antigos deste navegador (${(legacy.clients || []).length} clientes, ${(legacy.products || []).length} itens e ${(legacy.quotes || []).length} orçamentos) para sua conta no Supabase e removerá o backup antigo do localStorage. Deseja continuar?`,
+        async () => {
+          setSyncBadge('saving', 'Importando dados...');
+          try {
+            if (legacy.company) {
+              state.company = {
+                ...state.company,
+                name: legacy.company.name || state.company.name,
+                tradeName: legacy.company.tradeName || state.company.tradeName,
+                document: legacy.company.document || state.company.document,
+                phone: legacy.company.phone || state.company.phone,
+                whatsapp: legacy.company.whatsapp || state.company.whatsapp,
+                email: legacy.company.email || state.company.email,
+                address: legacy.company.address || state.company.address,
+                socials: legacy.company.socials || state.company.socials,
+                brandColor: legacy.company.brandColor || state.company.brandColor
+              };
+              await upsertCompanySettings();
+            }
+
+            const clientIdMap = {};
+            for (const c of (legacy.clients || [])) {
+              const { data, error } = await sb.from('clients').insert({
+                user_id: currentUser.id,
+                name: c.name || 'Cliente',
+                tax_id: c.document || '',
+                phone: c.phone || '',
+                email: c.email || '',
+                address: c.address || ''
+              }).select().single();
+              if (error) throw error;
+              if (c.id) clientIdMap[c.id] = data.id;
+            }
+
+            for (const p of (legacy.products || [])) {
+              const { error } = await sb.from('catalog_items').insert({
+                user_id: currentUser.id,
+                name: p.name || 'Item',
+                description: p.description || '',
+                unit: p.unit || 'un',
+                unit_price: Number(p.price) || 0
+              });
+              if (error) throw error;
+            }
+
+            for (const q of (legacy.quotes || [])) {
+              const mappedClientId = q.client?.id && clientIdMap[q.client.id] ? clientIdMap[q.client.id] : null;
+              const tempQuote = {
+                ...q,
+                client: { ...(q.client || {}), id: mappedClientId || '' }
+              };
+              const payload = mapQuoteToDb(tempQuote);
+              payload.client_id = mappedClientId;
+              payload.client_snapshot.id = mappedClientId || '';
+              const { error } = await sb.from('quotes').insert(payload);
+              if (error) throw error;
+            }
+
+            localStorage.removeItem(LEGACY_STORAGE_KEY);
+            localStorage.removeItem(LEGACY_DRAFT_KEY);
+            await syncAllFromSupabase(false);
+            showToast('Dados importados para com sucesso!');
+          } catch (err) {
+            setSyncBadge('error', 'Erro na importação');
+            showToast('Erro ao importar dados: ' + (err.message || err), 'error');
+          }
+        },
+        'Importar agora'
+      );
+    }
+
+    /*************************************************************************
+     * 12. INICIALIZAÇÃO (SUPABASE + AUTH LISTENER)
+     *************************************************************************/
+    let authSubscription = null;
+
+    async function handleAuthenticatedUser(user) {
+      if (!user) return;
+      currentUser = user;
+      if (loadedUserId === user.id) {
+        showScreen('app');
+        return;
+      }
+      loadedUserId = user.id;
+      document.getElementById('boot-loader-text').textContent = 'Carregando seus dados...';
+      showScreen('boot');
+      await syncAllFromSupabase(false);
+      showScreen('app');
+    }
+
+    async function initSupabaseAndAuth() {
+      showScreen('boot');
+      const cfg = getActiveSupabaseConfig();
+      if (!cfg) {
+        showScreen('setup');
+        return;
+      }
+
+      if (!window.supabase || !window.supabase.createClient) {
+        showToast('Erro ao carregar SDK do Supabase. Verifique sua conexão com a internet.', 'error');
+        showScreen('setup');
+        return;
+      }
+
+      try {
+        if (authSubscription) {
+          authSubscription.unsubscribe();
+          authSubscription = null;
+        }
+        sb = window.supabase.createClient(cfg.url, cfg.anonKey);
+
+        const { data: sessionData, error: sessionErr } = await sb.auth.getSession();
+        if (sessionErr) throw sessionErr;
+
+        if (sessionData?.session?.user) {
+          await handleAuthenticatedUser(sessionData.session.user);
+        } else {
+          showScreen('auth');
+        }
+
+        const { data: listener } = sb.auth.onAuthStateChange((event, session) => {
+          if (event === 'SIGNED_OUT') {
+            currentUser = null;
+            loadedUserId = null;
+            editorQuote = null;
+            state = createEmptyState();
+            applyBrandColor(DEFAULT_COMPANY.brandColor);
+            showScreen('auth');
+          } else if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && session?.user) {
+            setTimeout(() => {
+              handleAuthenticatedUser(session.user);
+            }, 0);
+          }
+        });
+        authSubscription = listener?.subscription || null;
+      } catch (err) {
+        console.error('Erro ao inicializar o Banco de Dados:', err);
+        showToast('Erro ao conectar ao Banco de Dados: ' + (err.message || err), 'error');
+        showScreen('auth');
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      initSupabaseAndAuth();
+    });
+  </script>
+</body>
+</html>
