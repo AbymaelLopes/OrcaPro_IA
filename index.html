@@ -943,22 +943,133 @@
       return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     }
 
+    function toLocalISODate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
     function formatDateBR(dateStr) {
       if (!dateStr) return '-';
-      const parts = dateStr.split('-');
+      const clean = String(dateStr).split('T')[0];
+      const parts = clean.split('-');
       if (parts.length !== 3) return dateStr;
       return `${parts[2]}/${parts[1]}/${parts[0]}`;
     }
 
+    function isoToDateBR(iso) {
+      if (!iso) return '';
+      const clean = String(iso).split('T')[0];
+      const parts = clean.split('-');
+      if (parts.length !== 3) return '';
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+
+    function maskDateBR(val) {
+      let v = String(val || '').replace(/\D/g, '').slice(0, 8);
+      if (v.length > 4) v = `${v.slice(0, 2)}/${v.slice(2, 4)}/${v.slice(4)}`;
+      else if (v.length > 2) v = `${v.slice(0, 2)}/${v.slice(2)}`;
+      return v;
+    }
+
+    function dateBRToISO(brStr) {
+      const v = String(brStr || '').trim();
+      if (!v) return '';
+      const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (!m) return null;
+      const day = parseInt(m[1], 10);
+      const month = parseInt(m[2], 10);
+      const year = parseInt(m[3], 10);
+      if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+      const check = new Date(year, month - 1, day);
+      if (check.getFullYear() !== year || check.getMonth() !== month - 1 || check.getDate() !== day) return null;
+      return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+
+    const DATE_CALLBACKS = {};
+
+    function renderDateInputBR({ id, valueISO = '', title = '', compact = false, onChangeFn }) {
+      DATE_CALLBACKS[id] = onChangeFn;
+      const displayVal = isoToDateBR(valueISO);
+      const textSize = compact ? 'text-xs py-2 pl-2.5 pr-7' : 'text-sm py-2 pl-3 pr-8';
+      const wrapperSize = compact ? 'rounded-xl w-32' : 'rounded-xl w-full';
+      return `
+        <div class="relative flex items-center bg-white border border-slate-200 focus-within:ring-2 focus-within:ring-brand/40 focus-within:border-brand overflow-hidden ${wrapperSize}" title="${escapeHtml(title)}">
+          <input type="text" inputmode="numeric" maxlength="10"
+            id="date-text-${id}"
+            value="${escapeHtml(displayVal)}"
+            placeholder="dd/mm/aaaa"
+            oninput="handleDateBRTextInput('${id}', this)"
+            onblur="handleDateBRBlur('${id}', this)"
+            class="w-full bg-transparent focus:outline-none tabular-nums ${textSize}" />
+          <label class="absolute right-0 inset-y-0 w-7 flex items-center justify-center text-slate-400 hover:text-brand cursor-pointer">
+            <i data-lucide="calendar" class="w-3.5 h-3.5 pointer-events-none"></i>
+            <input type="date"
+              id="date-picker-${id}"
+              value="${escapeHtml(valueISO || '')}"
+              onchange="handleDatePickerSelect('${id}', this.value)"
+              tabindex="-1"
+              class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+          </label>
+        </div>
+      `;
+    }
+
+    function handleDateBRTextInput(id, inputEl) {
+      const masked = maskDateBR(inputEl.value);
+      inputEl.value = masked;
+      const cb = DATE_CALLBACKS[id];
+      if (!masked) {
+        const picker = document.getElementById(`date-picker-${id}`);
+        if (picker) picker.value = '';
+        inputEl.classList.remove('text-rose-600');
+        if (cb) cb('');
+        return;
+      }
+      if (masked.length === 10) {
+        const iso = dateBRToISO(masked);
+        if (iso) {
+          inputEl.classList.remove('text-rose-600');
+          const picker = document.getElementById(`date-picker-${id}`);
+          if (picker) picker.value = iso;
+          if (cb) cb(iso);
+        } else {
+          inputEl.classList.add('text-rose-600');
+        }
+      }
+    }
+
+    function handleDateBRBlur(id, inputEl) {
+      const val = inputEl.value.trim();
+      if (!val) return;
+      const iso = dateBRToISO(val);
+      if (!iso) {
+        showToast('Data inválida. Use o formato dd/mm/aaaa.', 'error');
+        const picker = document.getElementById(`date-picker-${id}`);
+        inputEl.value = isoToDateBR(picker ? picker.value : '');
+        inputEl.classList.remove('text-rose-600');
+      }
+    }
+
+    function handleDatePickerSelect(id, iso) {
+      const textEl = document.getElementById(`date-text-${id}`);
+      if (textEl) {
+        textEl.value = isoToDateBR(iso);
+        textEl.classList.remove('text-rose-600');
+      }
+      const cb = DATE_CALLBACKS[id];
+      if (cb) cb(iso || '');
+    }
+
     function todayISO() {
-      const d = new Date();
-      return d.toISOString().split('T')[0];
+      return toLocalISODate(new Date());
     }
 
     function addDaysISO(days) {
       const d = new Date();
       d.setDate(d.getDate() + days);
-      return d.toISOString().split('T')[0];
+      return toLocalISODate(d);
     }
 
     function maskDocument(val) {
@@ -1153,8 +1264,7 @@
     let dashFilter = { search: '', status: 'all', dateFrom: '', dateTo: '' };
 
     function renderDashboard(container) {
-      const now = new Date();
-      const dateText = now.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+      const dateText = formatDateBR(todayISO());
 
       const totalQuotes = state.quotes.length;
       const sentCount = state.quotes.filter(q => q.status === 'Enviado').length;
@@ -1314,12 +1424,20 @@
                   <option value="all" ${dashFilter.status === 'all' ? 'selected' : ''}>Todos os status</option>
                   ${STATUS_LIST.map(s => `<option value="${s}" ${dashFilter.status === s ? 'selected' : ''}>${s}</option>`).join('')}
                 </select>
-                <input type="date" value="${dashFilter.dateFrom}"
-                  onchange="dashFilter.dateFrom=this.value; renderDashboard(document.getElementById('main-content'))"
-                  class="px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white" title="Data inicial" />
-                <input type="date" value="${dashFilter.dateTo}"
-                  onchange="dashFilter.dateTo=this.value; renderDashboard(document.getElementById('main-content'))"
-                  class="px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white" title="Data final" />
+                ${renderDateInputBR({
+                  id: 'dash-from',
+                  valueISO: dashFilter.dateFrom,
+                  title: 'Data inicial (dd/mm/aaaa)',
+                  compact: true,
+                  onChangeFn: (iso) => { dashFilter.dateFrom = iso; renderDashboard(document.getElementById('main-content')); }
+                })}
+                ${renderDateInputBR({
+                  id: 'dash-to',
+                  valueISO: dashFilter.dateTo,
+                  title: 'Data final (dd/mm/aaaa)',
+                  compact: true,
+                  onChangeFn: (iso) => { dashFilter.dateTo = iso; renderDashboard(document.getElementById('main-content')); }
+                })}
               </div>
             </div>
 
@@ -1521,13 +1639,21 @@
                   </div>
                   <div>
                     <label class="block text-xs font-medium text-slate-600 mb-1">Data de Emissão</label>
-                    <input type="date" value="${editorQuote.issueDate}" oninput="updateQuoteField('issueDate', this.value)"
-                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                    ${renderDateInputBR({
+                      id: 'editor-issue-date',
+                      valueISO: editorQuote.issueDate,
+                      title: 'Data de emissão (dd/mm/aaaa)',
+                      onChangeFn: (iso) => updateQuoteField('issueDate', iso)
+                    })}
                   </div>
                   <div>
                     <label class="block text-xs font-medium text-slate-600 mb-1">Válido até</label>
-                    <input type="date" value="${editorQuote.validUntil}" oninput="updateQuoteField('validUntil', this.value)"
-                      class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+                    ${renderDateInputBR({
+                      id: 'editor-valid-until',
+                      valueISO: editorQuote.validUntil,
+                      title: 'Válido até (dd/mm/aaaa)',
+                      onChangeFn: (iso) => updateQuoteField('validUntil', iso)
+                    })}
                   </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1723,9 +1849,13 @@
             </div>
             <div>
               <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Data de solicitação</label>
-              <input type="date" value="${escapeHtml(it.requestDate || '')}"
-                oninput="updateItemField(${idx}, 'requestDate', this.value)"
-                class="w-full px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 ring-brand" />
+              ${renderDateInputBR({
+                id: `item-req-${idx}`,
+                valueISO: it.requestDate || '',
+                title: 'Data de solicitação (dd/mm/aaaa)',
+                compact: true,
+                onChangeFn: (iso) => updateItemField(idx, 'requestDate', iso)
+              }).replace('w-32', 'w-full').replace('rounded-xl', 'rounded-lg')}
             </div>
           </div>
           <textarea rows="2" placeholder="Descrição detalhada (opcional)"
@@ -2232,10 +2362,20 @@
                 <option value="all" ${quotesFilter.status === 'all' ? 'selected' : ''}>Todos os status</option>
                 ${STATUS_LIST.map(s => `<option value="${s}" ${quotesFilter.status === s ? 'selected' : ''}>${s}</option>`).join('')}
               </select>
-              <input type="date" value="${quotesFilter.dateFrom}" onchange="quotesFilter.dateFrom=this.value; renderQuotesPage(document.getElementById('main-content'))"
-                class="px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white" title="De" />
-              <input type="date" value="${quotesFilter.dateTo}" onchange="quotesFilter.dateTo=this.value; renderQuotesPage(document.getElementById('main-content'))"
-                class="px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white" title="Até" />
+              ${renderDateInputBR({
+                id: 'quotes-from',
+                valueISO: quotesFilter.dateFrom,
+                title: 'De (dd/mm/aaaa)',
+                compact: true,
+                onChangeFn: (iso) => { quotesFilter.dateFrom = iso; renderQuotesPage(document.getElementById('main-content')); }
+              })}
+              ${renderDateInputBR({
+                id: 'quotes-to',
+                valueISO: quotesFilter.dateTo,
+                title: 'Até (dd/mm/aaaa)',
+                compact: true,
+                onChangeFn: (iso) => { quotesFilter.dateTo = iso; renderQuotesPage(document.getElementById('main-content')); }
+              })}
             </div>
             <button onclick="startNewQuote()" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-brand text-white text-sm font-semibold shadow-sm">
               <i data-lucide="plus" class="w-4 h-4"></i> Novo orçamento
