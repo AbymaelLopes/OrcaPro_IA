@@ -65,12 +65,14 @@
     }
     .a4-paper.pdf-exporting {
       display: block !important;
-      width: 210mm !important;
+      width: 794px !important;
+      max-width: 794px !important;
       min-height: auto !important;
       height: auto !important;
       overflow: visible !important;
       box-shadow: none !important;
       margin: 0 !important;
+      box-sizing: border-box !important;
     }
     .pdf-avoid-break {
       break-inside: avoid !important;
@@ -2275,27 +2277,42 @@
       const clientSlug = (quote.client?.name || 'Cliente').replace(/[^a-zA-Z0-9À-ÿ]/g, '_').slice(0, 28);
       const filename = `Orcamento_${quote.number}_${clientSlug}.pdf`;
 
-      const sandbox = document.createElement('div');
-      sandbox.style.cssText = 'position:fixed; left:-10000px; top:0; width:210mm; background:#fff; z-index:-1;';
-      sandbox.innerHTML = renderDocumentHTML(quote, state.company);
-      const docEl = sandbox.firstElementChild;
-      docEl.classList.add('pdf-exporting');
-      document.body.appendChild(sandbox);
-
       try {
-        const imgs = Array.from(docEl.querySelectorAll('img'));
-        await Promise.all(imgs.map(img => (
-          img.complete ? Promise.resolve() : new Promise(res => {
-            img.onload = res;
-            img.onerror = res;
-          })
-        )));
+        // Pré-carrega a logo com CORS antes de gerar o PDF (sem anexar fora da tela)
+        if (state.company.logo) {
+          await new Promise(res => {
+            const preload = new Image();
+            preload.crossOrigin = 'anonymous';
+            preload.onload = res;
+            preload.onerror = res;
+            preload.src = state.company.logo;
+          });
+        }
+
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML = renderDocumentHTML(quote, state.company);
+        const docEl = wrapper.firstElementChild;
+        docEl.classList.add('pdf-exporting');
+        docEl.style.width = '794px';
+        docEl.style.maxWidth = '794px';
+        docEl.style.margin = '0';
 
         const opt = {
           margin: 0,
           filename: filename,
           image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, logging: false, scrollY: 0, windowWidth: 794 },
+          html2canvas: {
+            scale: 2,
+            useCORS: true,
+            logging: false,
+            scrollX: 0,
+            scrollY: 0,
+            x: 0,
+            y: 0,
+            width: 794,
+            windowWidth: 794,
+            backgroundColor: '#FFFFFF'
+          },
           jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
           pagebreak: { mode: ['css', 'legacy'], avoid: ['.pdf-avoid-break', 'tr', 'thead'] }
         };
@@ -2305,8 +2322,6 @@
       } catch (err) {
         console.error(err);
         showToast('Erro ao gerar PDF. Tente a opção Imprimir.', 'error');
-      } finally {
-        sandbox.remove();
       }
     }
 
