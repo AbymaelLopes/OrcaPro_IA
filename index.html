@@ -63,6 +63,20 @@
       overflow: hidden;
       box-sizing: border-box;
     }
+    .a4-paper.pdf-exporting {
+      display: block !important;
+      width: 210mm !important;
+      min-height: auto !important;
+      height: auto !important;
+      overflow: visible !important;
+      box-shadow: none !important;
+      margin: 0 !important;
+    }
+    .pdf-avoid-break {
+      break-inside: avoid !important;
+      page-break-inside: avoid !important;
+    }
+    .a4-paper thead { display: table-header-group; }
     @media (max-width: 1280px) {
       .a4-scale-wrapper {
         transform-origin: top center;
@@ -2037,9 +2051,9 @@
 
         updateSidebarMeta();
         document.getElementById('page-title').textContent = `Editar Orçamento #${editorQuote.number}`;
-        setAutosaveStatus('saved', 'Salvo no Supabase');
+        setAutosaveStatus('saved', 'Salvo');
         setSyncBadge('synced', 'Sincronizado');
-        if (!silent) showToast(`Orçamento #${editorQuote.number} salvo no Supabase!`);
+        if (!silent) showToast(`Orçamento #${editorQuote.number} salvo!`);
         return true;
       } catch (err) {
         console.error('Erro ao salvar orçamento:', err);
@@ -2068,22 +2082,22 @@
       const brand = company.brandColor || '#2563EB';
       const totals = calcQuoteTotals(q);
       const logoHTML = company.logo
-        ? `<img src="${company.logo}" alt="Logo" style="max-height: 60px; max-width: 180px; object-fit: contain;" />`
+        ? `<img src="${escapeHtml(company.logo)}" crossorigin="anonymous" alt="Logo" style="max-height: 56px; max-width: 170px; object-fit: contain;" />`
         : `<div style="font-size: 20px; font-weight: 800; color: ${q.template === 'moderno' ? '#FFFFFF' : brand}; letter-spacing: -0.5px;">${escapeHtml(company.tradeName || company.name || 'ORÇAPRO')}</div>`;
 
       const itemsRows = (q.items || []).map((it, idx) => {
         const calc = calcItemValues(it);
         return `
-          <tr style="border-bottom: 1px solid #E2E8F0; background: ${idx % 2 === 1 ? '#F8FAFC' : '#FFFFFF'};">
-            <td style="padding: 10px 12px; vertical-align: top;">
-              <div style="font-weight: 600; color: #0F172A; font-size: 12px;">${escapeHtml(it.name || 'Item sem nome')}</div>
-              ${it.description ? `<div style="font-size: 10.5px; color: #64748B; margin-top: 2px; line-height: 1.35;">${escapeHtml(it.description)}</div>` : ''}
-              ${it.requestDate ? `<div style="font-size: 10px; color: ${brand}; font-weight: 600; margin-top: 3px;">Data de solicitação: ${formatDateBR(it.requestDate)}</div>` : ''}
+          <tr class="pdf-avoid-break" style="border-bottom: 1px solid #E2E8F0; background: ${idx % 2 === 1 ? '#F8FAFC' : '#FFFFFF'}; break-inside: avoid; page-break-inside: avoid;">
+            <td style="padding: 7px 10px; vertical-align: top;">
+              <div style="font-weight: 600; color: #0F172A; font-size: 11.5px;">${escapeHtml(it.name || 'Item sem nome')}</div>
+              ${it.description ? `<div style="font-size: 10px; color: #64748B; margin-top: 2px; line-height: 1.3;">${escapeHtml(it.description)}</div>` : ''}
+              ${it.requestDate ? `<div style="font-size: 9.5px; color: ${brand}; font-weight: 600; margin-top: 2px;">Data de solicitação: ${formatDateBR(it.requestDate)}</div>` : ''}
             </td>
-            <td style="padding: 10px 8px; text-align: center; font-size: 11.5px; color: #334155; vertical-align: top; white-space: nowrap;">${it.qty} ${escapeHtml(it.unit)}</td>
-            <td style="padding: 10px 8px; text-align: right; font-size: 11.5px; color: #334155; vertical-align: top; white-space: nowrap;">${formatBRL(it.unitPrice)}</td>
-            <td style="padding: 10px 8px; text-align: right; font-size: 11px; color: #E11D48; vertical-align: top; white-space: nowrap;">${calc.discount > 0 ? '-' + formatBRL(calc.discount) : '-'}</td>
-            <td style="padding: 10px 12px; text-align: right; font-weight: 700; font-size: 12px; color: #0F172A; vertical-align: top; white-space: nowrap;">${formatBRL(calc.total)}</td>
+            <td style="padding: 7px 8px; text-align: center; font-size: 11px; color: #334155; vertical-align: top; white-space: nowrap;">${it.qty} ${escapeHtml(it.unit)}</td>
+            <td style="padding: 7px 8px; text-align: right; font-size: 11px; color: #334155; vertical-align: top; white-space: nowrap;">${formatBRL(it.unitPrice)}</td>
+            <td style="padding: 7px 8px; text-align: right; font-size: 10.5px; color: #E11D48; vertical-align: top; white-space: nowrap;">${calc.discount > 0 ? '-' + formatBRL(calc.discount) : '-'}</td>
+            <td style="padding: 7px 10px; text-align: right; font-weight: 700; font-size: 11.5px; color: #0F172A; vertical-align: top; white-space: nowrap;">${formatBRL(calc.total)}</td>
           </tr>
         `;
       }).join('');
@@ -2160,21 +2174,21 @@
           <div>
             ${headerHTML}
 
-            <div style="padding: 24px 36px;">
+            <div style="padding: 18px 32px;">
               <!-- Cliente + Condições -->
-              <div style="display: grid; grid-template-columns: 1.3fr 1fr; gap: 18px; margin-bottom: 22px;">
-                <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 14px 16px;">
-                  <div style="font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: ${brand}; margin-bottom: 6px;">Dados do Cliente</div>
+              <div class="pdf-avoid-break" style="display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; margin-bottom: 16px; break-inside: avoid; page-break-inside: avoid;">
+                <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 12px 14px;">
+                  <div style="font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: ${brand}; margin-bottom: 5px;">Dados do Cliente</div>
                   <div style="font-size: 13px; font-weight: 700; color: #0F172A;">${escapeHtml(q.client?.name || 'Nome do Cliente')}</div>
-                  <div style="font-size: 11px; color: #475569; margin-top: 4px; line-height: 1.5;">
+                  <div style="font-size: 11px; color: #475569; margin-top: 3px; line-height: 1.45;">
                     ${q.client?.document ? `CPF/CNPJ: ${escapeHtml(q.client.document)}<br/>` : ''}
                     ${q.client?.phone ? `Tel: ${escapeHtml(q.client.phone)}` : ''} ${q.client?.email ? `• ${escapeHtml(q.client.email)}` : ''}<br/>
                     ${q.client?.address ? `${escapeHtml(q.client.address)}` : ''}
                   </div>
                 </div>
-                <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 14px 16px;">
-                  <div style="font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: ${brand}; margin-bottom: 6px;">Condições</div>
-                  <div style="font-size: 11px; color: #475569; line-height: 1.6;">
+                <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 12px 14px;">
+                  <div style="font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: ${brand}; margin-bottom: 5px;">Condições</div>
+                  <div style="font-size: 11px; color: #475569; line-height: 1.55;">
                     <strong>Prazo:</strong> ${escapeHtml(q.executionTime || 'A combinar')}<br/>
                     <strong>Pagamento:</strong> ${escapeHtml(q.paymentTerms || 'A combinar')}<br/>
                     <strong>Status:</strong> ${escapeHtml(q.status || 'Rascunho')}
@@ -2183,14 +2197,14 @@
               </div>
 
               <!-- Tabela de Itens -->
-              <table style="width: 100%; border-collapse: collapse; border: 1px solid #E2E8F0; border-radius: 8px; overflow: hidden;">
-                <thead>
-                  <tr style="background: ${q.template === 'classico' ? '#F1F5F9' : brand}; color: ${q.template === 'classico' ? '#0F172A' : '#FFFFFF'}; font-size: 10px; text-transform: uppercase; letter-spacing: 0.6px;">
-                    <th style="padding: 10px 12px; text-align: left;">Produto / Serviço</th>
-                    <th style="padding: 10px 8px; text-align: center;">Qtd</th>
-                    <th style="padding: 10px 8px; text-align: right;">Unitário</th>
-                    <th style="padding: 10px 8px; text-align: right;">Desconto</th>
-                    <th style="padding: 10px 12px; text-align: right;">Total</th>
+              <table style="width: 100%; border-collapse: collapse; border: 1px solid #E2E8F0;">
+                <thead class="pdf-avoid-break">
+                  <tr style="background: ${q.template === 'classico' ? '#F1F5F9' : brand}; color: ${q.template === 'classico' ? '#0F172A' : '#FFFFFF'}; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.6px;">
+                    <th style="padding: 8px 10px; text-align: left;">Produto / Serviço</th>
+                    <th style="padding: 8px 8px; text-align: center;">Qtd</th>
+                    <th style="padding: 8px 8px; text-align: right;">Unitário</th>
+                    <th style="padding: 8px 8px; text-align: right;">Desconto</th>
+                    <th style="padding: 8px 10px; text-align: right;">Total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2199,16 +2213,16 @@
               </table>
 
               <!-- Resumo Financeiro -->
-              <div style="display: flex; justify-content: flex-end; margin-top: 20px;">
+              <div class="pdf-avoid-break" style="display: flex; justify-content: flex-end; margin-top: 16px; break-inside: avoid; page-break-inside: avoid;">
                 <div style="width: 280px; border: 1px solid #E2E8F0; border-radius: 10px; overflow: hidden;">
-                  <div style="padding: 12px 16px; background: #FFFFFF; font-size: 11.5px; color: #475569; display: flex; flex-direction: column; gap: 6px;">
+                  <div style="padding: 10px 14px; background: #FFFFFF; font-size: 11.5px; color: #475569; display: flex; flex-direction: column; gap: 5px;">
                     <div style="display: flex; justify-content: space-between;"><span>Subtotal</span><strong style="color:#0F172A;">${formatBRL(totals.subtotal)}</strong></div>
                     ${totals.itemsDiscount > 0 ? `<div style="display: flex; justify-content: space-between; color: #E11D48;"><span>Desc. nos itens</span><strong>-${formatBRL(totals.itemsDiscount)}</strong></div>` : ''}
                     ${totals.generalDiscount > 0 ? `<div style="display: flex; justify-content: space-between; color: #E11D48;"><span>Desconto geral</span><strong>-${formatBRL(totals.generalDiscount)}</strong></div>` : ''}
                     ${totals.additionalFees > 0 ? `<div style="display: flex; justify-content: space-between;"><span>Taxas adicionais</span><strong>+${formatBRL(totals.additionalFees)}</strong></div>` : ''}
                     ${totals.shippingFee > 0 ? `<div style="display: flex; justify-content: space-between;"><span>Frete</span><strong>+${formatBRL(totals.shippingFee)}</strong></div>` : ''}
                   </div>
-                  <div style="padding: 12px 16px; background: ${brand}; color: white; display: flex; justify-content: space-between; align-items: center;">
+                  <div style="padding: 10px 14px; background: ${brand}; color: white; display: flex; justify-content: space-between; align-items: center;">
                     <span style="font-size: 12px; font-weight: 700; text-transform: uppercase;">Valor Total</span>
                     <span style="font-size: 17px; font-weight: 800;">${formatBRL(totals.grandTotal)}</span>
                   </div>
@@ -2217,15 +2231,15 @@
 
               <!-- Observações -->
               ${q.notes ? `
-                <div style="margin-top: 22px; padding: 12px 16px; border-left: 3px solid ${brand}; background: #F8FAFC; border-radius: 0 8px 8px 0;">
-                  <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: #475569; margin-bottom: 4px;">Observações</div>
-                  <div style="font-size: 11px; color: #334155; line-height: 1.5; white-space: pre-line;">${escapeHtml(q.notes)}</div>
+                <div class="pdf-avoid-break" style="margin-top: 16px; padding: 10px 14px; border-left: 3px solid ${brand}; background: #F8FAFC; border-radius: 0 8px 8px 0; break-inside: avoid; page-break-inside: avoid;">
+                  <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: #475569; margin-bottom: 3px;">Observações</div>
+                  <div style="font-size: 10.5px; color: #334155; line-height: 1.45; white-space: pre-line;">${escapeHtml(q.notes)}</div>
                 </div>
               ` : ''}
 
               <!-- Assinaturas -->
               ${q.includeSignature ? `
-                <div style="margin-top: 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding: 0 16px;">
+                <div class="pdf-avoid-break" style="margin-top: 36px; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding: 0 16px; break-inside: avoid; page-break-inside: avoid;">
                   <div style="text-align: center;">
                     <div style="border-top: 1px solid #94A3B8; padding-top: 6px; font-size: 11px; font-weight: 600; color: #334155;">${escapeHtml(company.tradeName || company.name)}</div>
                     <div style="font-size: 10px; color: #64748B;">Responsável</div>
@@ -2240,7 +2254,7 @@
           </div>
 
           <!-- Rodapé -->
-          <div style="padding: 14px 36px; border-top: 1px solid #E2E8F0; background: #F8FAFC; font-size: 10px; color: #64748B; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+          <div class="pdf-avoid-break" style="padding: 12px 32px; border-top: 1px solid #E2E8F0; background: #F8FAFC; font-size: 10px; color: #64748B; display: flex; justify-content: space-between; align-items: center; gap: 12px; break-inside: avoid; page-break-inside: avoid;">
             <div>
               <strong style="color:#334155;">${escapeHtml(company.tradeName || company.name)}</strong>
               ${company.address ? ` — ${escapeHtml(company.address)}` : ''}
@@ -2256,28 +2270,44 @@
     /*************************************************************************
      * 7. EXPORTAÇÃO PDF, IMPRESSÃO E WHATSAPP
      *************************************************************************/
-    function exportQuoteAsPDF(quote) {
+    async function exportQuoteAsPDF(quote) {
       showToast('Gerando PDF em formato A4...', 'info');
       const clientSlug = (quote.client?.name || 'Cliente').replace(/[^a-zA-Z0-9À-ÿ]/g, '_').slice(0, 28);
       const filename = `Orcamento_${quote.number}_${clientSlug}.pdf`;
 
-      const temp = document.createElement('div');
-      temp.innerHTML = renderDocumentHTML(quote, state.company);
-      const opt = {
-        margin: 0,
-        filename: filename,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, logging: false },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
-      };
+      const sandbox = document.createElement('div');
+      sandbox.style.cssText = 'position:fixed; left:-10000px; top:0; width:210mm; background:#fff; z-index:-1;';
+      sandbox.innerHTML = renderDocumentHTML(quote, state.company);
+      const docEl = sandbox.firstElementChild;
+      docEl.classList.add('pdf-exporting');
+      document.body.appendChild(sandbox);
 
-      html2pdf().set(opt).from(temp.firstElementChild).save().then(() => {
+      try {
+        const imgs = Array.from(docEl.querySelectorAll('img'));
+        await Promise.all(imgs.map(img => (
+          img.complete ? Promise.resolve() : new Promise(res => {
+            img.onload = res;
+            img.onerror = res;
+          })
+        )));
+
+        const opt = {
+          margin: 0,
+          filename: filename,
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: { scale: 2, useCORS: true, logging: false, scrollY: 0, windowWidth: 794 },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+          pagebreak: { mode: ['css', 'legacy'], avoid: ['.pdf-avoid-break', 'tr', 'thead'] }
+        };
+
+        await html2pdf().set(opt).from(docEl).save();
         showToast(`PDF "${filename}" baixado com sucesso!`);
-      }).catch(err => {
+      } catch (err) {
         console.error(err);
         showToast('Erro ao gerar PDF. Tente a opção Imprimir.', 'error');
-      });
+      } finally {
+        sandbox.remove();
+      }
     }
 
     function exportCurrentQuotePDF() { exportQuoteAsPDF(editorQuote); }
