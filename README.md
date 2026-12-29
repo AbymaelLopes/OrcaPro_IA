@@ -38,8 +38,11 @@ Aplicação web **single-file** (HTML, CSS e JavaScript puro) para criação, ge
 
 ```text
 OrcaPro_IA/
-├── index.html   # Aplicação completa (UI, estilos, lógica e integração Supabase)
-└── README.md    # Documentação e guia de configuração
+├── index.html                  # Aplicação completa (UI, estilos, lógica e integração Supabase)
+├── supabase-config.example.js  # Modelo de configuração do Supabase (versionado)
+├── supabase-config.js          # Suas credenciais locais do Supabase (ignorado no .gitignore)
+├── .gitignore                  # Mantém supabase-config.js fora do Git
+└── README.md                   # Documentação e guia de configuração
 ```
 
 ---
@@ -183,14 +186,15 @@ No painel do Supabase, vá em **Project Settings → API** (ou **API Keys**) e c
 - **anon / publishable key**
 
 Você pode configurá-las de duas formas:
-1. **Direto no código** (recomendado para publicar/usar em vários dispositivos), editando `SUPABASE_CONFIG` em `index.html`:
+1. **Arquivo local `supabase-config.js`** (já listado no `.gitignore`):
+   Copie `supabase-config.example.js` para `supabase-config.js` e preencha:
    ```js
-   const SUPABASE_CONFIG = {
+   window.ORCAPRO_SUPABASE_CONFIG = {
      url: 'https://SEU-REF.supabase.co',
      anonKey: 'SUA_ANON_OU_PUBLISHABLE_KEY'
    };
    ```
-2. **Pela tela inicial**: ao abrir `index.html` sem preencher `SUPABASE_CONFIG`, a tela de conexão solicita a URL e a Anon Key e as salva localmente no navegador (`orcapro_supabase_conn`).
+2. **Pela tela inicial**: ao abrir `index.html` sem preencher `supabase-config.js`, a tela de conexão solicita a URL e a Anon Key e as salva localmente no navegador (`orcapro_supabase_conn`).
 
 ---
 

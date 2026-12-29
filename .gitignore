@@ -1,0 +1,8 @@
+# Credenciais locais do Supabase (não versionar)
+supabase-config.js
+
+# Arquivos locais / sistema
+.env
+.env.*
+.DS_Store
+Thumbs.db

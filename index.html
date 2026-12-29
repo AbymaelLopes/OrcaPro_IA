@@ -167,7 +167,7 @@
         </button>
       </form>
       <p class="text-[11px] text-slate-400 text-center">
-        Dica: para fixar para todos os dispositivos, cole os mesmos valores em <code class="bg-slate-100 px-1 py-0.5 rounded">SUPABASE_CONFIG</code> no arquivo <code class="bg-slate-100 px-1 py-0.5 rounded">index.html</code>.
+        Dica: para deixar pré-configurado localmente sem enviar ao Git, copie <code class="bg-slate-100 px-1 py-0.5 rounded">supabase-config.example.js</code> para <code class="bg-slate-100 px-1 py-0.5 rounded">supabase-config.js</code> (já no <code class="bg-slate-100 px-1 py-0.5 rounded">.gitignore</code>).
       </p>
     </div>
   </div>
@@ -397,15 +397,17 @@
     </div>
   </div>
 
+  <!-- Configuração local opcional do Supabase (ignorada pelo Git) -->
+  <script src="supabase-config.js"></script>
   <script>
     /*************************************************************************
      * 1. CONFIGURAÇÃO DO SUPABASE, ESTADO GLOBAL E CONSTANTES
      *************************************************************************/
-    // Cole aqui a URL e a ANON/PUBLISHABLE KEY do seu projeto Supabase
-    // (Project Settings -> API). NUNCA use a chave service_role aqui.
-    const SUPABASE_CONFIG = {
-      url: 'COLE_SUA_SUPABASE_URL_AQUI',
-      anonKey: 'COLE_SUA_SUPABASE_ANON_KEY_AQUI'
+    // Os valores vêm de supabase-config.js (ignorado no .gitignore).
+    // Caso não exista, o app usa a conexão informada na tela inicial.
+    const SUPABASE_CONFIG = window.ORCAPRO_SUPABASE_CONFIG || {
+      url: '',
+      anonKey: ''
     };
 
     const CONN_KEY = 'orcapro_supabase_conn';
